@@ -688,15 +688,21 @@ export function EventDetailPage() {
               {isPoll ? (
                 <>
                   <PollHeatmapSection
+                    eventId={event.id}
                     dateRangeStart={event.date_range_start}
                     dateRangeEnd={event.date_range_end}
                     minParticipants={event.min_participants}
                     targetParticipants={event.target_participants}
                     expectedDurationMinutes={event.expected_duration_minutes}
                     slots={heatmapSlots}
+                    myAvailabilities={myAvailabilities}
+                    canEditAvailability={event.status === 'voting'}
                     participantsById={participantsById}
                     canFinalize={isHost && event.status === 'voting'}
                     onPickForFinalize={handlePickHeatmapSlotForFinalize}
+                    onAvailabilitiesSaved={async () => {
+                      await Promise.all([loadPollData(), loadParticipants()]);
+                    }}
                   />
 
                   {event.status === 'voting' && (
