@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import {
   BellIcon,
@@ -38,16 +38,31 @@ const REMINDER_OPTIONS = [
   { minutes: 30, label: '前 30 分鐘' },
 ] as const;
 
-const DURATION_OPTIONS: { value: string; label: string }[] = [
-  { value: 'custom', label: '自訂（由主揪決定）' },
-  { value: '30', label: '30 分鐘' },
-  { value: '60', label: '1 小時' },
-  { value: '90', label: '1.5 小時' },
-  { value: '120', label: '2 小時' },
-  { value: '180', label: '3 小時' },
-  { value: '240', label: '4 小時' },
-  { value: '360', label: '半天（6 小時）' },
+type DurationChoice = '60' | '120' | '180' | 'custom' | 'undecided';
+type CustomDurationUnit = 'hours' | 'minutes';
+
+const DURATION_CHOICES: { value: DurationChoice; label: string }[] = [
+  { value: '60', label: '1h' },
+  { value: '120', label: '2h' },
+  { value: '180', label: '3h' },
+  { value: 'custom', label: '自訂' },
+  { value: 'undecided', label: '未定（主揪決定）' },
 ];
+
+function parseCustomDurationMinutes(
+  rawValue: string,
+  unit: CustomDurationUnit,
+): number | 'invalid' {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return 'invalid';
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 'invalid';
+  const minutes = unit === 'hours' ? Math.round(parsed * 60) : Math.round(parsed);
+  if (!Number.isSafeInteger(minutes) || minutes <= 0 || minutes > 10080) {
+    return 'invalid';
+  }
+  return minutes;
+}
 
 function getInitialDates() {
   const now = new Date();
@@ -99,7 +114,9 @@ export function CreateEventPage() {
   const [votingDeadline, setVotingDeadline] = useState('');
   const [minParticipants, setMinParticipants] = useState('');
   const [targetParticipants, setTargetParticipants] = useState('');
-  const [expectedDuration, setExpectedDuration] = useState<string>('120');
+  const [expectedDurationChoice, setExpectedDurationChoice] = useState<DurationChoice>('120');
+  const [customDurationValue, setCustomDurationValue] = useState<string>('90');
+  const [customDurationUnit, setCustomDurationUnit] = useState<CustomDurationUnit>('minutes');
 
   // Instant-specific fields
   const [instantStart, setInstantStart] = useState(initialDates.instantStart);
@@ -230,8 +247,19 @@ export function CreateEventPage() {
         return;
       }
 
-      const parsedDuration =
-        expectedDuration === 'custom' ? null : Number.parseInt(expectedDuration, 10);
+      let parsedDuration: number | null = null;
+      if (expectedDurationChoice === 'undecided') {
+        parsedDuration = null;
+      } else if (expectedDurationChoice === 'custom') {
+        const customMinutes = parseCustomDurationMinutes(customDurationValue, customDurationUnit);
+        if (customMinutes === 'invalid') {
+          setErrorMessage('自訂活動時長請輸入大於 0 的有效數值（最多 7 天）。');
+          return;
+        }
+        parsedDuration = customMinutes;
+      } else {
+        parsedDuration = Number.parseInt(expectedDurationChoice, 10);
+      }
 
       insertPayload = {
         host_id: user.id,
@@ -583,25 +611,108 @@ export function CreateEventPage() {
               </div>
 
               <div>
-                <label
-                  htmlFor="expected-duration"
-                  className="flex items-center gap-1 text-xs font-semibold text-stone-700"
-                >
+                <span className="flex items-center gap-1 text-xs font-semibold text-stone-700">
                   <ClockIcon className="h-3.5 w-3.5 text-stone-400" />
                   預計活動時長
-                </label>
-                <select
-                  id="expected-duration"
-                  value={expectedDuration}
-                  onChange={(e) => setExpectedDuration(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
-                >
-                  {DURATION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                </span>
+
+                <div className="mt-1.5 rounded-2xl border border-stone-200 bg-stone-50/70 p-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {DURATION_CHOICES.map((opt) => {
+                      const active = expectedDurationChoice === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setExpectedDurationChoice(opt.value)}
+                          aria-pressed={active}
+                          className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            active
+                              ? 'bg-amber-500 text-white shadow-2xs'
+                              : 'border border-stone-200 bg-white text-stone-600 hover:border-amber-300 hover:text-stone-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {expectedDurationChoice === 'custom' && (
+                    <div className="mt-2.5 flex items-center gap-2 border-t border-stone-200/80 pt-2.5">
+                      <input
+                        id="custom-expected-duration"
+                        type="number"
+                        min={customDurationUnit === 'hours' ? 0.5 : 1}
+                        step={customDurationUnit === 'hours' ? 0.5 : 5}
+                        inputMode="decimal"
+                        value={customDurationValue}
+                        onChange={(e) => setCustomDurationValue(e.target.value)}
+                        placeholder={customDurationUnit === 'hours' ? '例如 2.5' : '例如 90'}
+                        aria-label="自訂預計活動時長"
+                        className="w-full flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-medium text-stone-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                      />
+                      <div className="inline-flex shrink-0 rounded-xl border border-stone-200 bg-white p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (customDurationUnit !== 'minutes') {
+                              const mins = parseCustomDurationMinutes(customDurationValue, 'hours');
+                              setCustomDurationUnit('minutes');
+                              if (mins !== 'invalid') setCustomDurationValue(String(mins));
+                            }
+                          }}
+                          className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                            customDurationUnit === 'minutes'
+                              ? 'bg-stone-900 text-white'
+                              : 'text-stone-500 hover:text-stone-800'
+                          }`}
+                        >
+                          分鐘
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (customDurationUnit !== 'hours') {
+                              const mins = parseCustomDurationMinutes(customDurationValue, 'minutes');
+                              setCustomDurationUnit('hours');
+                              if (mins !== 'invalid') {
+                                setCustomDurationValue(String(Number((mins / 60).toFixed(2))));
+                              }
+                            }
+                          }}
+                          className={`cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                            customDurationUnit === 'hours'
+                              ? 'bg-stone-900 text-white'
+                              : 'text-stone-500 hover:text-stone-800'
+                          }`}
+                        >
+                          小時
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {expectedDurationChoice === 'custom' && (
+                    <p className="mt-1.5 text-[11px] text-stone-500">
+                      {(() => {
+                        const mins = parseCustomDurationMinutes(
+                          customDurationValue,
+                          customDurationUnit,
+                        );
+                        return mins === 'invalid'
+                          ? '請輸入大於 0 的數字，系統將自動換算為分鐘儲存。'
+                          : `將以 ${mins} 分鐘儲存（可用於到期自動計算連續時段）。`;
+                      })()}
+                    </p>
+                  )}
+
+                  {expectedDurationChoice === 'undecided' && (
+                    <p className="mt-2 border-t border-stone-200/80 pt-2 text-[11px] text-stone-500">
+                      未指定固定時長，到期時不會自動成團，改由主揪依熱力圖手動拍板。
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -658,7 +769,7 @@ export function CreateEventPage() {
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
                 />
                 <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
-                  同時設定截止時間、人數門檻與固定時長時，到期將自動取最高票成團；其餘情況（含自訂時長）將提醒主揪手動拍板。
+                  同時設定截止時間、人數門檻與固定時長時，到期將自動取最高票成團；未設門檻或時長設為「未定」者，將推播提醒主揪手動拍板。
                 </p>
               </div>
             </section>
@@ -784,11 +895,26 @@ export function CreateEventPage() {
                   直接邀請好友（選填）
                 </h2>
               </div>
-              {selectedFriendIds.length > 0 && (
-                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-700">
-                  已選 {selectedFriendIds.length} 人
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {friends.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedFriendIds((prev) =>
+                        prev.length === friends.length ? [] : friends.map((f) => f.id),
+                      )
+                    }
+                    className="cursor-pointer text-[11px] font-semibold text-orange-600 hover:text-orange-700"
+                  >
+                    {selectedFriendIds.length === friends.length ? '取消全選' : '全選好友'}
+                  </button>
+                )}
+                {selectedFriendIds.length > 0 && (
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-700">
+                    已選 {selectedFriendIds.length} 人
+                  </span>
+                )}
+              </div>
             </div>
 
             {friendsLoading ? (
@@ -797,9 +923,17 @@ export function CreateEventPage() {
                 <div className="h-9 w-24 animate-pulse rounded-full bg-stone-100" />
               </div>
             ) : friends.length === 0 ? (
-              <p className="text-xs leading-relaxed text-stone-500">
-                目前好友名單尚無已加入的好友。建團後可直接複製專屬邀請連結傳給朋友加入！
-              </p>
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-3.5 py-2.5">
+                <p className="text-xs leading-relaxed text-stone-500">
+                  目前尚無已加入的好友。可先加好友，或建團後直接複製邀請連結傳給朋友！
+                </p>
+                <Link
+                  to="/friends"
+                  className="shrink-0 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                >
+                  去加好友
+                </Link>
+              </div>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {friends.map((friend) => {

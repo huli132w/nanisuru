@@ -17,10 +17,29 @@ export function toLocalDateInputValue(date: Date): string {
 }
 
 /**
+ * Formats a Date object as local HH:mm for <input type="time">.
+ */
+export function toLocalTimeInputValue(date: Date): string {
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/**
  * Formats a Date object as local YYYY-MM-DDTHH:mm for <input type="datetime-local">.
  */
 export function toLocalDateTimeInputValue(date: Date): string {
-  return `${toLocalDateInputValue(date)}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return `${toLocalDateInputValue(date)}T${toLocalTimeInputValue(date)}`;
+}
+
+/**
+ * Combines a local YYYY-MM-DD date string and HH:mm time string into an ISO UTC string.
+ */
+export function combineLocalDateAndTimeToIsoUtc(dateStr: string, timeStr: string): string | null {
+  const datePart = dateStr.trim();
+  const timePart = timeStr.trim();
+  if (!datePart || !timePart) return null;
+  const parsed = new Date(`${datePart}T${timePart}`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
 }
 
 /**
@@ -158,10 +177,61 @@ export function formatDeadlineCountdown(
  * Formats a duration in minutes into readable Traditional Chinese.
  */
 export function formatDurationMinutes(minutes: number | null): string {
-  if (!minutes) return '自訂（由主揪決定）';
+  if (!minutes) return '未定（由主揪決定）';
   const hours = Math.floor(minutes / 60);
   const rem = minutes % 60;
   if (hours === 0) return `${rem} 分鐘`;
   if (rem === 0) return `${hours} 小時`;
   return `${hours} 小時 ${rem} 分`;
+}
+
+/**
+ * Formats a single YYYY-MM-DD date string as "M/D (週X)".
+ */
+export function formatLocalDateBadge(dateStr: string): { shortDate: string; weekday: string } {
+  const parsed = parseLocalDateString(dateStr);
+  if (!parsed) return { shortDate: dateStr, weekday: '' };
+  return {
+    shortDate: `${parsed.getMonth() + 1}/${parsed.getDate()}`,
+    weekday: `週${WEEKDAYS_ZH[parsed.getDay()]}`,
+  };
+}
+
+/**
+ * Enumerates YYYY-MM-DD dates from startDate through endDate (inclusive), capped by maxDays.
+ */
+export function enumerateLocalDates(
+  startDate: string | null,
+  endDate: string | null,
+  maxDays = 31,
+): string[] {
+  if (!startDate) return [];
+  const start = parseLocalDateString(startDate);
+  if (!start) return [];
+  const end = endDate ? parseLocalDateString(endDate) : start;
+  if (!end || end < start) return [toLocalDateInputValue(start)];
+
+  const dates: string[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  while (cursor <= end && dates.length < maxDays) {
+    dates.push(toLocalDateInputValue(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return dates;
+}
+
+/**
+ * Formats a chat timestamp concisely in local timezone (HH:mm if today, else M/D HH:mm).
+ */
+export function formatChatTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const timePart = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (isToday) return timePart;
+  return `${d.getMonth() + 1}/${d.getDate()} ${timePart}`;
 }

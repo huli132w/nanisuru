@@ -1,0 +1,30 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Run every 3 days at 03:00 UTC to prevent Supabase free-tier inactivity pausing
+    - cron: '0 3 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase keep_alive_ping RPC
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "Error: Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY secret." >&2
+            exit 1
+          fi
+
+          curl --fail-with-body -sS -X POST \
+            "${SUPABASE_URL%/}/rest/v1/rpc/keep_alive_ping" \
+            -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+            -H "Content-Type: application/json" \
+            -d '{}'

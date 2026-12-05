@@ -15,7 +15,7 @@ export type Profile = Tables<'profiles'>;
 
 const POST_LOGIN_REDIRECT_KEY = 'nanisuru_post_login_redirect';
 
-interface AuthContextValue {
+export interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
@@ -23,6 +23,7 @@ interface AuthContextValue {
   signInWithGoogle: (redirectPath?: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  setProfileLocally: (nextProfile: Profile) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -157,6 +158,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadProfile(session?.user?.id);
   }, [loadProfile, session?.user?.id]);
 
+  const setProfileLocally = useCallback((nextProfile: Profile) => {
+    setProfile(nextProfile);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
@@ -166,8 +171,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signOut,
       refreshProfile,
+      setProfileLocally,
     }),
-    [session, profile, loading, signInWithGoogle, signOut, refreshProfile],
+    [session, profile, loading, signInWithGoogle, signOut, refreshProfile, setProfileLocally],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,17 +1,200 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Avatar } from '../components/Avatar';
-import { BellIcon, CheckIcon, CopyIcon, LogOutIcon } from '../components/Icons';
+import {
+  BellIcon,
+  CheckIcon,
+  CopyIcon,
+  EditIcon,
+  LogOutIcon,
+  XIcon,
+} from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
+import type { Json } from '../types/database.types';
+
+type NotificationPrefKey =
+  | 'new_invite'
+  | 'chat_message'
+  | 'voting_deadline'
+  | 'event_confirmed'
+  | 'event_reminder';
+
+type NotificationPrefs = Record<NotificationPrefKey, boolean>;
+
+const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  new_invite: true,
+  chat_message: true,
+  voting_deadline: true,
+  event_confirmed: true,
+  event_reminder: true,
+};
+
+const NOTIFICATION_ITEMS: {
+  key: NotificationPrefKey;
+  label: string;
+  description: string;
+}[] = [
+  {
+    key: 'new_invite',
+    label: '新活動邀請',
+    description: '收到好友直接邀請加入新揪團時通知',
+  },
+  {
+    key: 'chat_message',
+    label: '聊天室訊息',
+    description: '活動聊天室有新留言時通知（可於各活動內單獨靜音）',
+  },
+  {
+    key: 'voting_deadline',
+    label: '投票截止提醒',
+    description: '投票即將截止或到期需主揪拍板時通知',
+  },
+  {
+    key: 'event_confirmed',
+    label: '成團通知',
+    description: '投票活動拍板定案正式成團時通知',
+  },
+  {
+    key: 'event_reminder',
+    label: '行前提醒',
+    description: '於活動開始前依主揪勾選的時間點提醒',
+  },
+];
+
+function parseNotificationPrefs(raw: Json | undefined): NotificationPrefs {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_NOTIFICATION_PREFS };
+  }
+  const obj = raw as Record<string, Json | undefined>;
+  return {
+    new_invite: typeof obj.new_invite === 'boolean' ? obj.new_invite : true,
+    chat_message: typeof obj.chat_message === 'boolean' ? obj.chat_message : true,
+    voting_deadline: typeof obj.voting_deadline === 'boolean' ? obj.voting_deadline : true,
+    event_confirmed: typeof obj.event_confirmed === 'boolean' ? obj.event_confirmed : true,
+    event_reminder: typeof obj.event_reminder === 'boolean' ? obj.event_reminder : true,
+  };
+}
 
 export function SettingsPage() {
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, signOut, setProfileLocally, refreshProfile } = useAuth();
   const [copiedCode, setCopiedCode] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  // Nickname editing state
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [nameFeedback, setNameFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
+  // Notification preferences state
+  const parsedPrefs = useMemo(
+    () => parseNotificationPrefs(profile?.notification_prefs),
+    [profile?.notification_prefs],
+  );
+  const [prefs, setPrefs] = useState<NotificationPrefs>(parsedPrefs);
+  const [savingPrefKey, setSavingPrefKey] = useState<NotificationPrefKey | null>(null);
+  const [prefError, setPrefError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPrefs(parsedPrefs);
+  }, [parsedPrefs]);
 
   const displayName =
     profile?.display_name?.trim() ||
     (typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '') ||
     '夥伴';
+
+  function startEditingName() {
+    setNameDraft(displayName);
+    setNameFeedback(null);
+    setEditingName(true);
+  }
+
+  function cancelEditingName() {
+    setEditingName(false);
+    setNameFeedback(null);
+  }
+
+  async function handleSaveDisplayName(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameFeedback({ type: 'error', text: '暱稱不可為空白。' });
+      return;
+    }
+    if (trimmed.length > 32) {
+      setNameFeedback({ type: 'error', text: '暱稱請控制在 32 字以內。' });
+      return;
+    }
+
+    setSavingName(true);
+    setNameFeedback(null);
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ display_name: trimmed })
+        .eq('id', user.id)
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        setNameFeedback({
+          type: 'error',
+          text: `儲存暱稱失敗：${error?.message ?? '請稍後再試'}`,
+        });
+        return;
+      }
+
+      setProfileLocally(data);
+      setEditingName(false);
+      setNameFeedback({ type: 'success', text: '暱稱已更新！' });
+      window.setTimeout(() => {
+        setNameFeedback((prev) => (prev?.type === 'success' ? null : prev));
+      }, 2400);
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  async function handleTogglePref(key: NotificationPrefKey) {
+    if (!user || savingPrefKey) return;
+    const previous = prefs;
+    const next: NotificationPrefs = {
+      ...previous,
+      [key]: !previous[key],
+    };
+
+    // Optimistic update
+    setPrefs(next);
+    setSavingPrefKey(key);
+    setPrefError(null);
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ notification_prefs: next })
+        .eq('id', user.id)
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        setPrefs(previous);
+        setPrefError(`更新通知偏好失敗：${error?.message ?? '請稍後再試'}`);
+        return;
+      }
+
+      setProfileLocally(data);
+    } catch (err) {
+      setPrefs(previous);
+      setPrefError(err instanceof Error ? err.message : '更新通知偏好時發生錯誤。');
+      void refreshProfile();
+    } finally {
+      setSavingPrefKey(null);
+    }
+  }
 
   async function handleCopyFriendCode() {
     if (!profile?.friend_code) return;
@@ -37,17 +220,78 @@ export function SettingsPage() {
     <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-20 border-b border-stone-200/75 bg-[#faf8f5]/92 px-4 py-4 backdrop-blur-md">
         <h1 className="text-lg font-extrabold tracking-tight text-stone-900">個人設定</h1>
-        <p className="text-[11px] text-stone-500">帳號資訊、通知與未來擴充入口</p>
+        <p className="text-[11px] text-stone-500">個人資料、通知偏好與未來擴充入口</p>
       </header>
 
       <main className="flex-1 space-y-4 px-4 py-5">
-        {/* Profile Summary */}
+        {/* Profile Summary & Nickname Edit */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-start gap-3.5">
             <Avatar name={displayName} url={profile?.avatar_url} size="lg" />
+
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-base font-bold text-stone-900">{displayName}</h2>
-              <p className="truncate text-xs text-stone-500">{user?.email ?? 'Google 帳號'}</p>
+              {editingName ? (
+                <form onSubmit={(e) => void handleSaveDisplayName(e)} className="space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      maxLength={32}
+                      autoFocus
+                      placeholder="輸入你的顯示暱稱"
+                      aria-label="編輯暱稱"
+                      className="min-w-0 flex-1 rounded-xl border border-orange-300 bg-stone-50 px-3 py-1.5 text-sm font-semibold text-stone-900 outline-none focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingName}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-60"
+                    >
+                      <CheckIcon className="h-3.5 w-3.5" />
+                      {savingName ? '儲存中' : '儲存'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingName}
+                      onClick={cancelEditingName}
+                      aria-label="取消編輯暱稱"
+                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-stone-200 bg-white p-1.5 text-stone-500 transition hover:bg-stone-100"
+                    >
+                      <XIcon className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-stone-400">
+                    修改後會即時套用至大公布欄、活動卡片與聊天室。
+                  </p>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-base font-bold text-stone-900">{displayName}</h2>
+                    <p className="truncate text-xs text-stone-500">{user?.email ?? 'Google 帳號'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={startEditingName}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+                  >
+                    <EditIcon className="h-3.5 w-3.5" />
+                    編輯暱稱
+                  </button>
+                </div>
+              )}
+
+              {nameFeedback && (
+                <p
+                  role={nameFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={`mt-2 text-xs font-medium ${
+                    nameFeedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
+                >
+                  {nameFeedback.text}
+                </p>
+              )}
             </div>
           </div>
 
@@ -79,38 +323,81 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* Placeholder: Notification Prefs */}
-        <section className="rounded-3xl border border-dashed border-stone-300 bg-white/80 p-4">
+        {/* Notification Preferences */}
+        <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
           <div className="flex items-center gap-2">
             <BellIcon className="h-4 w-4 text-orange-500" />
-            <h3 className="text-sm font-bold text-stone-800">通知偏好設定</h3>
-            <span className="ml-auto rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-500">
-              下一階段補齊
-            </span>
+            <h3 className="text-sm font-bold text-stone-900">通知偏好設定</h3>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-stone-500">
-            將提供各類推播開關（新活動邀請、聊天訊息、投票截止提醒、成團通知、行前提醒）與 Web Push 訂閱設定。
+          <p className="mt-1 text-[11px] text-stone-500">
+            調整各類推播與提醒的總開關，變更會自動同步至個人帳號。
           </p>
+
+          {prefError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+            >
+              {prefError}
+            </div>
+          )}
+
+          <div className="mt-3 divide-y divide-stone-100">
+            {NOTIFICATION_ITEMS.map((item) => {
+              const enabled = prefs[item.key];
+              const isBusy = savingPrefKey === item.key;
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-stone-800">{item.label}</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-stone-500">
+                      {item.description}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={item.label}
+                    disabled={isBusy}
+                    onClick={() => void handleTogglePref(item.key)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-300 focus:ring-offset-1 disabled:opacity-60 ${
+                      enabled ? 'bg-orange-500' : 'bg-stone-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        enabled ? 'translate-x-5.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </section>
 
         {/* Reserved Future Extensions */}
-        <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4 opacity-75">
+        <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4 grayscale opacity-75">
           <h3 className="text-xs font-bold tracking-wide text-stone-500 uppercase">未來擴充預留</h3>
           <div className="flex items-center justify-between rounded-2xl bg-white/80 px-3.5 py-2.5">
             <div>
-              <p className="text-xs font-semibold text-stone-700">個人常用空檔預設</p>
-              <p className="text-[11px] text-stone-400">設定每週固定空閒時段一鍵帶入投票</p>
+              <p className="text-xs font-semibold text-stone-700">個人預設空檔</p>
+              <p className="text-[11px] text-stone-400">設定每週固定空閒時段，一鍵帶入投票揪團</p>
             </div>
-            <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+            <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
               即將推出
             </span>
           </div>
           <div className="flex items-center justify-between rounded-2xl bg-white/80 px-3.5 py-2.5">
             <div>
-              <p className="text-xs font-semibold text-stone-700">綁定 Discord 帳號</p>
+              <p className="text-xs font-semibold text-stone-700">綁定 Discord</p>
               <p className="text-[11px] text-stone-400">同步活動討論串與機器人快速開團</p>
             </div>
-            <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+            <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
               即將推出
             </span>
           </div>
