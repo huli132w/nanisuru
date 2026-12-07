@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { formatDurationMinutes, localDateTimeInputToIsoUtc } from '../../lib/datetime';
+import {
+  formatDurationMinutes,
+  formatTimeRange,
+  localDateTimeInputToIsoUtc,
+} from '../../lib/datetime';
+import { triggerPushNotification } from '../../lib/push';
 import { supabase } from '../../lib/supabase';
 import type { Tables } from '../../types/database.types';
 import { LockIcon } from '../Icons';
@@ -58,6 +63,15 @@ export function FinalizePollSection({
         setErrorMessage(`手動拍板失敗：${error?.message ?? '請稍後再試'}`);
         return;
       }
+
+      const confirmedRange = formatTimeRange(data.final_start_at, data.final_end_at);
+      triggerPushNotification({
+        event_type: 'event_confirmed',
+        event_id: eventId,
+        title: '活動正式成團！',
+        body: `「${data.title}」主揪已拍板定案：${confirmedRange}`,
+        url: `/events/${eventId}`,
+      });
 
       await onFinalized(data);
     } finally {

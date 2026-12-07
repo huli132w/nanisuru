@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatChatTimestamp } from '../../lib/datetime';
+import { triggerPushNotification } from '../../lib/push';
 import { supabase } from '../../lib/supabase';
 import type { Tables } from '../../types/database.types';
 import { Avatar } from '../Avatar';
@@ -12,6 +13,7 @@ export type EventMessageRow = Tables<'event_messages'>;
 
 interface EventChatSectionProps {
   eventId: string;
+  eventTitle: string;
   messages: EventMessageRow[];
   participantsById: Map<string, EventMemberProfile>;
   onMessageInserted: (msg: EventMessageRow) => void;
@@ -19,6 +21,7 @@ interface EventChatSectionProps {
 
 export function EventChatSection({
   eventId,
+  eventTitle,
   messages,
   participantsById,
   onMessageInserted,
@@ -64,6 +67,20 @@ export function EventChatSection({
 
       setDraft('');
       onMessageInserted(data);
+
+      const senderName =
+        profile?.display_name?.trim() ||
+        participantsById.get(user.id)?.display_name?.trim() ||
+        '團員';
+      const preview = trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed;
+
+      triggerPushNotification({
+        event_type: 'chat_message',
+        event_id: eventId,
+        title: eventTitle,
+        body: `${senderName}：${preview}`,
+        url: `/events/${eventId}`,
+      });
     } finally {
       setSending(false);
     }

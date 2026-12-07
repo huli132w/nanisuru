@@ -18,6 +18,7 @@ import {
   toLocalDateInputValue,
   toLocalDateTimeInputValue,
 } from '../lib/datetime';
+import { triggerPushNotification } from '../lib/push';
 import { supabase } from '../lib/supabase';
 import type { TablesInsert } from '../types/database.types';
 
@@ -93,7 +94,7 @@ function parseOptionalPositiveInt(raw: string): number | null | 'invalid' {
 }
 
 export function CreateEventPage() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const initialDates = useState(getInitialDates)[0];
 
@@ -354,6 +355,22 @@ export function CreateEventPage() {
         if (inviteError) {
           // Event is already created; surface warning only in console and continue to bulletin.
           console.warn('Some friend invitations failed to insert:', inviteError.message);
+        } else {
+          const hostName =
+            profile?.display_name?.trim() ||
+            (typeof user.user_metadata?.full_name === 'string'
+              ? user.user_metadata.full_name.trim()
+              : '') ||
+            '好友';
+
+          triggerPushNotification({
+            event_type: 'new_invite',
+            event_id: created.id,
+            target_user_ids: inviteIds,
+            title: '收到新揪團邀請',
+            body: `${hostName} 邀請你參加「${created.title}」`,
+            url: `/events/${created.id}`,
+          });
         }
       }
 

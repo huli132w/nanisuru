@@ -881,6 +881,7 @@ export function EventDetailPage() {
               {/* 3. Real-Time Chat Room */}
               <EventChatSection
                 eventId={event.id}
+                eventTitle={event.title}
                 messages={messages}
                 participantsById={participantsById}
                 onMessageInserted={(msg) => {
