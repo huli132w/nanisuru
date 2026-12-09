@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -37,6 +38,9 @@ export function LoginPage() {
       const { error } = await signInWithGoogle(queryRedirect ?? undefined);
       if (error) {
         setErrorMessage(`無法啟動 Google 登入：${error.message}`);
+        setSubmitting(false);
+      } else if (Capacitor.isNativePlatform()) {
+        // External browser handles OAuth; re-enable button in case user closes browser without signing in.
         setSubmitting(false);
       }
     } catch (err) {

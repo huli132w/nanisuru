@@ -11,7 +11,7 @@ description: "當任務涉及 Capacitor Android 專案設定、Firebase google-s
   - `ANDROID_KEYSTORE_BASE64`（Base64 編碼的 `.jks`）
   - `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`
   - `GOOGLE_SERVICES_JSON_BASE64`（還原至 `android/app/google-services.json`）
-  - `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`、`VITE_VAPID_PUBLIC_KEY`、`VITE_GITHUB_REPO`
+  - `VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`、`VITE_VAPID_PUBLIC_KEY`、`VITE_GITHUB_REPO`
 - 每次編譯須將 Tag 版本號同步寫入 Android `versionName` 並遞增 `versionCode`，產出已簽章 Release APK 自動上傳至對應 GitHub Release 資產頁。
 
 ## 2. iOS PWA（Cloudflare Pages）

@@ -13,6 +13,7 @@ import {
   disablePushForCurrentDevice,
   enablePushForCurrentDevice,
   getDevicePushState,
+  isNativePlatform,
   type DevicePushStatus,
 } from '../lib/push';
 import { supabase } from '../lib/supabase';
@@ -118,7 +119,7 @@ export function SettingsPage() {
   useEffect(() => {
     let active = true;
     async function inspectDevicePush() {
-      const state = await getDevicePushState();
+      const state = await getDevicePushState(user?.id);
       if (active) {
         setPushStatus(state.status);
       }
@@ -127,7 +128,7 @@ export function SettingsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [user?.id]);
 
   const displayName =
     profile?.display_name?.trim() ||
@@ -232,7 +233,7 @@ export function SettingsPage() {
       const result = await enablePushForCurrentDevice(user.id);
       setPushStatus(result.status);
       setPushFeedback({
-        type: result.ok ? 'success' : result.status === 'native_reserved' ? 'info' : 'error',
+        type: result.ok ? 'success' : 'error',
         text: result.message,
       });
     } finally {
@@ -400,17 +401,21 @@ export function SettingsPage() {
                 <p className="text-xs font-bold text-stone-900">此裝置推播通知</p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
                   {pushStatus === 'subscribed'
-                    ? '此裝置已連線至推播服務，可即時收到揪團邀請、聊天室與行前提醒。'
+                    ? isNativePlatform()
+                      ? '此 Android 裝置已連線至 FCM 推播服務，可即時收到揪團邀請、聊天室與行前提醒。'
+                      : '此裝置已連線至推播服務，可即時收到揪團邀請、聊天室與行前提醒。'
                     : pushStatus === 'ios_needs_install'
                       ? 'iOS 請先點選 Safari 底部「分享」→「加入主畫面」，再由桌面圖示開啟即可啟用推播。'
                       : pushStatus === 'denied'
-                        ? '瀏覽器目前已封鎖通知權限，請至瀏覽器或系統設定中重新允許。'
-                        : pushStatus === 'native_reserved'
-                          ? '偵測到原生 App 環境，FCM 推播通道已預留於階段四啟用。'
-                          : pushStatus === 'missing_vapid'
-                            ? '尚未設定前端 VAPID 公鑰（VITE_VAPID_PUBLIC_KEY）。'
-                            : pushStatus === 'unsupported'
-                              ? '目前瀏覽器不支援 Web Push 推播通知。'
+                        ? isNativePlatform()
+                          ? '系統目前已封鎖通知權限，請至 Android 系統設定中重新允許 Nanisuru 通知。'
+                          : '瀏覽器目前已封鎖通知權限，請至瀏覽器或系統設定中重新允許。'
+                        : pushStatus === 'missing_vapid'
+                          ? '尚未設定前端 VAPID 公鑰（VITE_VAPID_PUBLIC_KEY）。'
+                          : pushStatus === 'unsupported'
+                            ? '目前瀏覽器不支援 Web Push 推播通知。'
+                            : isNativePlatform()
+                              ? '點擊下方按鈕授權此 Android 裝置接收即時 FCM 推播通知。'
                               : '點擊下方按鈕授權此裝置接收即時推播（支援桌面瀏覽器與 iOS PWA）。'}
                 </p>
               </div>
@@ -429,9 +434,7 @@ export function SettingsPage() {
                     ? '已開啟'
                     : pushStatus === 'denied'
                       ? '已封鎖'
-                      : pushStatus === 'native_reserved'
-                        ? '原生預留'
-                        : '未開啟'}
+                      : '未開啟'}
               </span>
             </div>
 

@@ -16,8 +16,16 @@ dist-ssr/
 # Signing keys & Firebase secrets
 *.jks
 *.keystore
+key.properties
+**/key.properties
 android/app/google-services.json
 google-services.json
+
+# Android local build artifacts
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
 
 # Logs
 npm-debug.log*

@@ -7,6 +7,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { Tables } from '../types/database.types';
@@ -14,6 +17,7 @@ import type { Tables } from '../types/database.types';
 export type Profile = Tables<'profiles'>;
 
 const POST_LOGIN_REDIRECT_KEY = 'nanisuru_post_login_redirect';
+const NATIVE_OAUTH_REDIRECT_URL = 'com.nanisuru.app://auth/callback';
 
 export interface AuthContextValue {
   session: Session | null;
@@ -129,9 +133,86 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadProfile]);
 
+  // Handle native Android OAuth Deep Link callbacks (`com.nanisuru.app://auth/callback`).
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const listenerPromise = CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
+      if (!url) return;
+
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return;
+      }
+
+      if (parsed.protocol !== 'com.nanisuru.app:' || parsed.host !== 'auth') {
+        return;
+      }
+
+      // Close external browser tab once redirected back to the app.
+      await Browser.close().catch(() => {});
+
+      const code = parsed.searchParams.get('code');
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) {
+          console.error('[auth] Failed to exchange OAuth code for session:', error.message);
+        }
+        return;
+      }
+
+      // Fallback for implicit token fragments if returned in hash.
+      const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+      if (accessToken && refreshToken) {
+        const { error } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (error) {
+          console.error('[auth] Failed to set OAuth session from deep link hash:', error.message);
+        }
+      }
+    });
+
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, []);
+
   const signInWithGoogle = useCallback(async (redirectPath?: string) => {
     if (redirectPath) {
       savePostLoginRedirect(redirectPath);
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: NATIVE_OAUTH_REDIRECT_URL,
+          skipBrowserRedirect: true,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error) {
+        return { error: new Error(error.message) };
+      }
+      if (!data?.url) {
+        return { error: new Error('無法取得 Google 登入連結，請稍後再試。') };
+      }
+
+      await Browser.open({
+        url: data.url,
+        presentationStyle: 'popover',
+      });
+
+      return { error: null };
     }
 
     const redirectTo = `${window.location.origin}/login`;

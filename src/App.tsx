@@ -1,7 +1,9 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './contexts/AuthContext';
+import { subscribeNativePushNotificationClicks } from './lib/push';
 import { CreateEventPage } from './pages/CreateEventPage';
 import { EventDetailPage } from './pages/EventDetailPage';
 import { FriendsPage } from './pages/FriendsPage';
@@ -11,6 +13,14 @@ import { LoginPage } from './pages/LoginPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    return subscribeNativePushNotificationClicks((path) => {
+      navigate(path);
+    });
+  }, [navigate]);
+
   return (
     <AuthProvider>
       <Routes>

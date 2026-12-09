@@ -1,3 +1,5 @@
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { PushNotifications, type ActionPerformed, type Token } from '@capacitor/push-notifications';
 import { supabase } from './supabase';
 import type { Json } from '../types/database.types';
 
@@ -9,7 +11,6 @@ export type PushEventType =
   | 'event_reminder';
 
 export type DevicePushStatus =
-  | 'native_reserved'
   | 'ios_needs_install'
   | 'unsupported'
   | 'missing_vapid'
@@ -38,19 +39,38 @@ export interface TriggerPushPayload {
   url?: string;
 }
 
-interface CapacitorBridgeLike {
-  isNativePlatform?: () => boolean;
-  getPlatform?: () => string;
-}
+const NATIVE_FCM_TOKEN_STORAGE_KEY = 'nanisuru_native_fcm_token';
 
 /**
  * Checks whether the app is running inside a Capacitor native container (Android APK).
- * Uses runtime window inspection so Phase 3 builds cleanly before @capacitor/core is installed in Phase 4.
  */
 export function isNativePlatform(): boolean {
-  if (typeof window === 'undefined') return false;
-  const bridge = (window as Window & { Capacitor?: CapacitorBridgeLike }).Capacitor;
-  return typeof bridge?.isNativePlatform === 'function' && bridge.isNativePlatform();
+  return Capacitor.isNativePlatform();
+}
+
+function readStoredNativeFcmToken(): string | null {
+  try {
+    const val = localStorage.getItem(NATIVE_FCM_TOKEN_STORAGE_KEY)?.trim();
+    return val || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredNativeFcmToken(token: string): void {
+  try {
+    localStorage.setItem(NATIVE_FCM_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+function clearStoredNativeFcmToken(): void {
+  try {
+    localStorage.removeItem(NATIVE_FCM_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 function isIosDevice(): boolean {
@@ -58,7 +78,9 @@ function isIosDevice(): boolean {
   const ua = navigator.userAgent;
   const isClassicIos = /iPad|iPhone|iPod/.test(ua);
   const isIpadOsDesktopUa =
-    navigator.platform === 'MacIntel' && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1;
+    navigator.platform === 'MacIntel' &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1;
   return isClassicIos || isIpadOsDesktopUa;
 }
 
@@ -89,22 +111,159 @@ function urlBase64ToUint8Array(base64UrlString: string): Uint8Array<ArrayBuffer>
 }
 
 /**
- * Reserved Phase 4 hook for Android native FCM registration via @capacitor/push-notifications.
+ * Registers for Android native FCM via @capacitor/push-notifications and returns the FCM token.
  */
-async function registerNativePushPlaceholder(_userId: string): Promise<EnablePushResult> {
-  return {
-    ok: false,
-    status: 'native_reserved',
-    message: '偵測到原生 Android 環境，FCM 推播將於階段四接入 Capacitor 後自動啟用。',
-  };
+async function requestNativeFcmToken(timeoutMs = 15_000): Promise<string> {
+  let timerId: number | null = null;
+  let settled = false;
+  let resolveToken!: (value: string) => void;
+  let rejectToken!: (err: Error) => void;
+
+  const tokenPromise = new Promise<string>((resolve, reject) => {
+    resolveToken = (value: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    rejectToken = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+  });
+
+  const regHandle: PluginListenerHandle = await PushNotifications.addListener(
+    'registration',
+    (token: Token) => {
+      const cleaned = token.value?.trim();
+      if (cleaned) {
+        resolveToken(cleaned);
+      } else {
+        rejectToken(new Error('FCM 回傳空的裝置推播權杖。'));
+      }
+    },
+  );
+
+  const errHandle: PluginListenerHandle = await PushNotifications.addListener(
+    'registrationError',
+    (err) => {
+      rejectToken(
+        new Error(
+          typeof err?.error === 'string' && err.error.trim()
+            ? err.error
+            : 'FCM 註冊失敗，請確認已正確設定 google-services.json。',
+        ),
+      );
+    },
+  );
+
+  try {
+    timerId = window.setTimeout(() => {
+      rejectToken(new Error('取得 FCM 裝置推播權杖逾時，請確認網路與 Google Play 服務正常。'));
+    }, timeoutMs);
+
+    await PushNotifications.register();
+    return await tokenPromise;
+  } finally {
+    if (timerId !== null) window.clearTimeout(timerId);
+    await regHandle.remove().catch(() => {});
+    await errHandle.remove().catch(() => {});
+  }
+}
+
+async function enableNativeFcmPush(userId: string): Promise<EnablePushResult> {
+  try {
+    let permission = await PushNotifications.checkPermissions();
+    if (permission.receive === 'prompt' || permission.receive === 'prompt-with-rationale') {
+      permission = await PushNotifications.requestPermissions();
+    }
+
+    if (permission.receive === 'denied') {
+      return {
+        ok: false,
+        status: 'denied',
+        message: '你已封鎖通知權限，請至 Android 系統「應用程式通知設定」中開啟 Nanisuru 通知。',
+      };
+    }
+
+    if (permission.receive !== 'granted') {
+      return {
+        ok: false,
+        status: 'prompt',
+        message: '尚未授予通知權限，若要接收推播請再次點擊並選擇「允許」。',
+      };
+    }
+
+    const fcmToken = await requestNativeFcmToken();
+
+    const { error } = await supabase.from('device_tokens').upsert(
+      {
+        user_id: userId,
+        channel: 'fcm',
+        endpoint_or_token: fcmToken,
+        subscription_payload: null,
+      },
+      { onConflict: 'endpoint_or_token' },
+    );
+
+    if (error) {
+      return {
+        ok: false,
+        status: 'prompt',
+        message: `儲存 Android 推播裝置失敗：${error.message}`,
+      };
+    }
+
+    saveStoredNativeFcmToken(fcmToken);
+
+    return {
+      ok: true,
+      status: 'subscribed',
+      message: '已成功開啟此 Android 裝置的 FCM 推播通知！',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'prompt',
+      message: `啟用 Android 推播時發生錯誤：${err instanceof Error ? err.message : '請稍後再試'}`,
+    };
+  }
 }
 
 /**
- * Inspects current device push capability and active Web Push subscription status.
+ * Inspects current device push capability and active subscription status (FCM on Android, Web Push on Web/PWA).
  */
-export async function getDevicePushState(): Promise<DevicePushState> {
+export async function getDevicePushState(userId?: string): Promise<DevicePushState> {
   if (isNativePlatform()) {
-    return { status: 'native_reserved', endpoint: null };
+    try {
+      const permission = await PushNotifications.checkPermissions();
+      if (permission.receive === 'denied') {
+        return { status: 'denied', endpoint: null };
+      }
+
+      const cachedToken = readStoredNativeFcmToken();
+      if (permission.receive === 'granted' && cachedToken) {
+        if (!userId) {
+          return { status: 'subscribed', endpoint: cachedToken };
+        }
+        const { data } = await supabase
+          .from('device_tokens')
+          .select('endpoint_or_token')
+          .eq('user_id', userId)
+          .eq('channel', 'fcm')
+          .eq('endpoint_or_token', cachedToken)
+          .maybeSingle();
+
+        if (data?.endpoint_or_token) {
+          return { status: 'subscribed', endpoint: data.endpoint_or_token };
+        }
+      }
+
+      return { status: 'prompt', endpoint: null };
+    } catch (err) {
+      console.warn('[push/native] Failed to inspect native push permissions:', err);
+      return { status: 'prompt', endpoint: null };
+    }
   }
 
   if (typeof window === 'undefined') {
@@ -143,12 +302,12 @@ export async function getDevicePushState(): Promise<DevicePushState> {
 }
 
 /**
- * Requests notification permission, subscribes to Web Push (or runs native placeholder on Android),
- * and persists the device subscription into public.device_tokens.
+ * Requests notification permission, subscribes to FCM (Android native) or Web Push (Web / iOS PWA),
+ * and persists the device token into public.device_tokens.
  */
 export async function enablePushForCurrentDevice(userId: string): Promise<EnablePushResult> {
   if (isNativePlatform()) {
-    return registerNativePushPlaceholder(userId);
+    return enableNativeFcmPush(userId);
   }
 
   const supportsWebPush =
@@ -264,11 +423,37 @@ export async function enablePushForCurrentDevice(userId: string): Promise<Enable
 }
 
 /**
- * Unsubscribes the current browser device from Web Push and removes its record from device_tokens.
+ * Unsubscribes the current device (FCM on Android native or Web Push on browser/PWA)
+ * and removes its record from device_tokens.
  */
 export async function disablePushForCurrentDevice(userId: string): Promise<EnablePushResult> {
   if (isNativePlatform()) {
-    return registerNativePushPlaceholder(userId);
+    try {
+      const cachedToken = readStoredNativeFcmToken();
+      await PushNotifications.unregister().catch(() => {});
+
+      if (cachedToken) {
+        await supabase
+          .from('device_tokens')
+          .delete()
+          .eq('user_id', userId)
+          .eq('channel', 'fcm')
+          .eq('endpoint_or_token', cachedToken);
+      }
+      clearStoredNativeFcmToken();
+
+      return {
+        ok: true,
+        status: 'prompt',
+        message: '已關閉此 Android 裝置的推播通知。',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 'prompt',
+        message: `關閉 Android 推播時發生錯誤：${err instanceof Error ? err.message : '請稍後再試'}`,
+      };
+    }
   }
 
   try {
@@ -300,6 +485,30 @@ export async function disablePushForCurrentDevice(userId: string): Promise<Enabl
       message: `關閉推播時發生錯誤：${err instanceof Error ? err.message : '請稍後再試'}`,
     };
   }
+}
+
+/**
+ * Attaches a native Android notification tap listener so tapping an FCM notification navigates
+ * directly to the target in-app route (e.g. `/events/:id`). Returns a cleanup function.
+ */
+export function subscribeNativePushNotificationClicks(onNavigate: (path: string) => void): () => void {
+  if (!isNativePlatform()) {
+    return () => {};
+  }
+
+  const handlePromise = PushNotifications.addListener(
+    'pushNotificationActionPerformed',
+    (action: ActionPerformed) => {
+      const rawUrl = action.notification?.data?.url;
+      if (typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
+        onNavigate(rawUrl);
+      }
+    },
+  );
+
+  return () => {
+    void handlePromise.then((handle) => handle.remove());
+  };
 }
 
 /**
