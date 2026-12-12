@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep custom Capacitor plugins and their annotated callback/plugin methods under R8 minification.
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * {
+    *;
+}
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
+}

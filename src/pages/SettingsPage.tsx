@@ -4,11 +4,15 @@ import {
   BellIcon,
   CheckIcon,
   CopyIcon,
+  DownloadIcon,
   EditIcon,
   LogOutIcon,
+  RefreshIcon,
   XIcon,
 } from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
+import { useAppUpdate } from '../contexts/UpdateContext';
+import { getReleasesPageUrl } from '../lib/appUpdater';
 import {
   disablePushForCurrentDevice,
   enablePushForCurrentDevice,
@@ -84,8 +88,19 @@ function parseNotificationPrefs(raw: Json | undefined): NotificationPrefs {
 
 export function SettingsPage() {
   const { user, profile, signOut, setProfileLocally, refreshProfile } = useAuth();
+  const {
+    installed,
+    checking: checkingUpdate,
+    availableUpdate,
+    checkForUpdates,
+    openUpdateDialog,
+  } = useAppUpdate();
   const [copiedCode, setCopiedCode] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [updateFeedback, setUpdateFeedback] = useState<{
+    type: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
 
   // Nickname editing state
   const [editingName, setEditingName] = useState(false);
@@ -265,6 +280,30 @@ export function SettingsPage() {
       window.setTimeout(() => setCopiedCode(false), 2000);
     } catch {
       window.prompt('你的好友代碼：', profile.friend_code);
+    }
+  }
+
+  async function handleCheckForUpdates() {
+    setUpdateFeedback(null);
+    const outcome = await checkForUpdates({ manual: true });
+    if (!outcome) {
+      return;
+    }
+    if (outcome.kind === 'up_to_date') {
+      setUpdateFeedback({
+        type: 'success',
+        text: `目前已是最新版本（v${outcome.currentVersion}）。`,
+      });
+    } else if (outcome.kind === 'update_available') {
+      setUpdateFeedback({
+        type: 'info',
+        text: `偵測到新版本 v${outcome.latest.version}，可於彈出視窗直接更新。`,
+      });
+    } else {
+      setUpdateFeedback({
+        type: 'error',
+        text: outcome.message,
+      });
     }
   }
 
@@ -533,6 +572,121 @@ export function SettingsPage() {
               );
             })}
           </div>
+        </section>
+
+        {/* App Version & In-App Update */}
+        <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <DownloadIcon className="h-4 w-4 text-orange-500" />
+              <h3 className="text-sm font-bold text-stone-900">應用程式版本與更新</h3>
+            </div>
+            {installed.isNativeAndroid ? (
+              availableUpdate ? (
+                <span className="shrink-0 rounded-full bg-orange-100 px-2.5 py-0.5 text-[10px] font-bold text-orange-700">
+                  有新版 v{availableUpdate.version}
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
+                  {installed.version ? `v${installed.version}` : '讀取中'}
+                </span>
+              )
+            ) : (
+              <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                自動同步
+              </span>
+            )}
+          </div>
+
+          {installed.isNativeAndroid ? (
+            <>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
+                目前安裝版本：
+                <span className="font-mono font-semibold text-stone-700">
+                  {installed.version ? `v${installed.version}` : '讀取中…'}
+                  {installed.build ? ` (Build ${installed.build})` : ''}
+                </span>
+                。可於 App 內直接檢查並下載覆蓋安裝最新簽章版本。
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {availableUpdate ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openUpdateDialog}
+                      className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-orange-600 active:scale-[0.98]"
+                    >
+                      <DownloadIcon className="h-3.5 w-3.5" />
+                      <span>更新至 v{availableUpdate.version}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={checkingUpdate}
+                      onClick={() => void handleCheckForUpdates()}
+                      className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 disabled:opacity-50"
+                    >
+                      <RefreshIcon
+                        className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                      />
+                      <span>{checkingUpdate ? '檢查中…' : '重新檢查'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={checkingUpdate}
+                    onClick={() => void handleCheckForUpdates()}
+                    className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-bold text-stone-800 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <RefreshIcon
+                      className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                    />
+                    <span>{checkingUpdate ? '正在檢查更新…' : '檢查更新'}</span>
+                  </button>
+                )}
+              </div>
+
+              {updateFeedback && (
+                <p
+                  role={updateFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={`mt-2 text-[11px] font-medium ${
+                    updateFeedback.type === 'error'
+                      ? 'text-rose-600'
+                      : updateFeedback.type === 'success'
+                        ? 'text-emerald-700'
+                        : 'text-orange-700'
+                  }`}
+                >
+                  {updateFeedback.text}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
+                網頁版與 iOS PWA 會自動同步雲端最新版本，重新開啟或重新整理頁面即可套用。
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+                >
+                  <RefreshIcon className="h-3.5 w-3.5" />
+                  <span>重新載入最新版</span>
+                </button>
+                <a
+                  href={getReleasesPageUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100"
+                >
+                  <span>Android APK 下載頁</span>
+                </a>
+              </div>
+            </>
+          )}
         </section>
 
         {/* Reserved Future Extensions */}

@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useAppUpdate } from '../contexts/UpdateContext';
 import { BulletinIcon, FriendsIcon, SettingsIcon } from './Icons';
 
 const NAV_ITEMS = [
@@ -8,6 +9,8 @@ const NAV_ITEMS = [
 ] as const;
 
 export function AppShell() {
+  const { availableUpdate } = useAppUpdate();
+
   return (
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
       <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pb-24">
@@ -33,11 +36,17 @@ export function AppShell() {
               {({ isActive }) => (
                 <>
                   <span
-                    className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                    className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
                       isActive ? 'bg-orange-100/90 text-orange-600' : 'group-hover:bg-stone-100'
                     }`}
                   >
                     <Icon className="h-[19px] w-[19px]" />
+                    {to === '/settings' && availableUpdate && (
+                      <span
+                        aria-label="有可用更新"
+                        className="absolute top-1 right-2.5 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-white"
+                      />
+                    )}
                   </span>
                   <span>{label}</span>
                 </>
