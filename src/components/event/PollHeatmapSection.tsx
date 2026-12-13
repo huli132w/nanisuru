@@ -650,10 +650,7 @@ export function PollHeatmapSection({
       setMode('view');
       setFeedback({
         type: 'success',
-        text:
-          mergedSlots.length === 0
-            ? '已清空你的空檔紀錄並同步更新熱力圖。'
-            : `已儲存 ${mergedSlots.length} 筆合併空檔區間並同步更新！`,
+        text: mergedSlots.length === 0 ? '已清空空檔' : '已儲存空檔',
       });
     } finally {
       setSaving(false);
@@ -822,9 +819,7 @@ export function PollHeatmapSection({
       {mode === 'edit' ? (
         <div className="rounded-2xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2 text-[11px] leading-relaxed text-sky-900">
           <span className="font-bold text-sky-800">
-            {isTouchDragLocked
-              ? '拖曳框選中（捲動已鎖定）'
-              : '短按切換單格；電腦拖曳、手機長按 0.2 秒拖曳可批次框選'}
+            {isTouchDragLocked ? '拖曳框選中' : '點選單格，長按拖曳可框選'}
           </span>
         </div>
       ) : topSlots.length > 0 ? (
@@ -1039,11 +1034,11 @@ export function PollHeatmapSection({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
             <span>
               {draftSelectedKeys.size === 0 ? (
-                '尚未選取任何空檔（儲存後將清空已登記紀錄）'
+                '尚未選取時段'
               ) : (
                 <>
-                  已選 <strong className="text-sky-700">{draftSelectedKeys.size}</strong> 格，將合併為{' '}
-                  <strong className="text-sky-700">{mergedDraftIntervals.length}</strong> 筆連續區間
+                  已選 <strong className="text-sky-700">{draftSelectedKeys.size}</strong> 格（
+                  <strong className="text-sky-700">{mergedDraftIntervals.length}</strong> 段）
                 </>
               )}
             </span>
@@ -1145,9 +1140,7 @@ export function PollHeatmapSection({
             </div>
           )}
         </div>
-      ) : (
-        <p className="text-center text-[11px] text-stone-400">點擊時段格查看有空名單</p>
-      )}
+      ) : null}
     </section>
   );
 }

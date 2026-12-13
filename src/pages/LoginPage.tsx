@@ -74,9 +74,7 @@ export function LoginPage() {
 
         {/* Main Card */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-bold text-stone-900">使用 Google 帳號登入</h2>
-
-          <ul className="mt-4 space-y-3">
+          <ul className="space-y-3">
             <li className="flex items-center gap-3">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                 <PollIcon className="h-4 w-4" />
@@ -117,10 +115,6 @@ export function LoginPage() {
             </span>
             <span>{submitting ? '正在前往 Google 登入…' : '使用 Google 帳號登入'}</span>
           </button>
-
-          <p className="mt-3 text-center text-[11px] text-stone-400">
-            首次登入自動建立個人檔案與好友代碼
-          </p>
         </section>
       </div>
     </main>

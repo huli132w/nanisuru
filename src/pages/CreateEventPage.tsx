@@ -2,8 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   BellIcon,
   BoltIcon,
   CalendarIcon,
@@ -26,8 +24,11 @@ import {
 } from '../lib/datetime';
 import {
   formatCurrency,
+  formatItineraryTimeDisplay,
   insertEventItineraryItems,
   parseEstimatedCostInput,
+  sortItineraryDrafts,
+  validateItineraryTimeFields,
   type EventItineraryInsert,
   type ItineraryDraftItem,
 } from '../lib/itinerary';
@@ -225,16 +226,20 @@ export function CreateEventPage() {
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setItineraryDrafts((prev) => [
-      ...prev,
-      {
-        localId,
-        timeLabel: '',
-        title: '',
-        details: '',
-        estimatedCost: '',
-      },
-    ]);
+    setItineraryDrafts((prev) =>
+      sortItineraryDrafts([
+        ...prev,
+        {
+          localId,
+          itemDate: '',
+          startTime: '',
+          endTime: '',
+          title: '',
+          details: '',
+          estimatedCost: '',
+        },
+      ]),
+    );
   }
 
   function updateItineraryDraft(
@@ -242,24 +247,17 @@ export function CreateEventPage() {
     field: keyof Omit<ItineraryDraftItem, 'localId'>,
     value: string,
   ) {
-    setItineraryDrafts((prev) =>
-      prev.map((item) => (item.localId === localId ? { ...item, [field]: value } : item)),
-    );
+    setItineraryDrafts((prev) => {
+      const next = prev.map((item) => (item.localId === localId ? { ...item, [field]: value } : item));
+      if (field === 'itemDate' || field === 'startTime' || field === 'endTime') {
+        return sortItineraryDrafts(next);
+      }
+      return next;
+    });
   }
 
   function removeItineraryDraft(localId: string) {
     setItineraryDrafts((prev) => prev.filter((item) => item.localId !== localId));
-  }
-
-  function moveItineraryDraft(index: number, direction: -1 | 1) {
-    setItineraryDrafts((prev) => {
-      const targetIndex = index + direction;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return next;
-    });
   }
 
   const draftEstimatedTotal = itineraryDrafts.reduce((sum, item) => {
@@ -385,21 +383,30 @@ export function CreateEventPage() {
     }
 
     // Validate optional itinerary drafts before creating the event
+    const sortedDrafts = sortItineraryDrafts(itineraryDrafts);
     const preparedItineraryRows: Omit<EventItineraryInsert, 'event_id'>[] = [];
-    for (let i = 0; i < itineraryDrafts.length; i += 1) {
-      const draft = itineraryDrafts[i];
-      const timeLabel = draft.timeLabel.trim();
+    for (let i = 0; i < sortedDrafts.length; i += 1) {
+      const draft = sortedDrafts[i];
+      const itemDate = draft.itemDate.trim();
+      const startTime = draft.startTime.trim();
+      const endTime = draft.endTime.trim();
       const itemTitle = draft.title.trim();
       const details = draft.details.trim();
       const costRaw = draft.estimatedCost.trim();
 
       // Skip completely empty rows
-      if (!timeLabel && !itemTitle && !details && !costRaw) {
+      if (!itemDate && !startTime && !endTime && !itemTitle && !details && !costRaw) {
         continue;
       }
 
       if (!itemTitle) {
         setErrorMessage(`第 ${i + 1} 筆活動行程請填寫活動名稱，或移除該筆行程。`);
+        return;
+      }
+
+      const timeError = validateItineraryTimeFields(itemDate, startTime, endTime);
+      if (timeError) {
+        setErrorMessage(`第 ${i + 1} 筆活動行程：${timeError}`);
         return;
       }
 
@@ -409,8 +416,17 @@ export function CreateEventPage() {
         return;
       }
 
+      const computedLabel = formatItineraryTimeDisplay({
+        item_date: itemDate || null,
+        start_time: startTime || null,
+        end_time: endTime || null,
+      });
+
       preparedItineraryRows.push({
-        time_label: timeLabel,
+        time_label: computedLabel,
+        item_date: itemDate || null,
+        start_time: startTime || null,
+        end_time: endTime || null,
         title: itemTitle,
         details,
         estimated_cost: parsedCost,
@@ -585,9 +601,7 @@ export function CreateEventPage() {
                 maxLength={80}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={
-                  mode === 'poll' ? '例如：週末師大夜市吃宵夜＋桌遊' : '例如：今晚 8 點體育館打羽球'
-                }
+                placeholder="輸入活動名稱"
                 className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 py-2.5 text-sm text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
               />
             </div>
@@ -606,7 +620,7 @@ export function CreateEventPage() {
                 maxLength={120}
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="例如：公館捷運站 4 號出口、總圖 B1、待定"
+                placeholder="輸入地點"
                 className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 py-2.5 text-sm text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
               />
             </div>
@@ -620,7 +634,7 @@ export function CreateEventPage() {
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="可填寫預算、集合細節或貼上 Google 地圖／餐廳連結…"
+                placeholder="備註或相關連結"
                 className="mt-1.5 w-full resize-y rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 py-2.5 text-sm leading-relaxed text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
               />
             </div>
@@ -670,7 +684,7 @@ export function CreateEventPage() {
                       handleAddCustomTag();
                     }
                   }}
-                  placeholder="自訂標籤（按新增）"
+                  placeholder="自訂標籤"
                   className="flex-1 rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-1.5 text-xs text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white"
                 />
                 <button
@@ -775,7 +789,7 @@ export function CreateEventPage() {
                         inputMode="decimal"
                         value={customDurationValue}
                         onChange={(e) => setCustomDurationValue(e.target.value)}
-                        placeholder={customDurationUnit === 'hours' ? '例如 2.5' : '例如 90'}
+                        placeholder={customDurationUnit === 'hours' ? '2.5' : '90'}
                         aria-label="自訂預計活動時長"
                         className="w-full flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-medium text-stone-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
                       />
@@ -820,25 +834,11 @@ export function CreateEventPage() {
                     </div>
                   )}
 
-                  {expectedDurationChoice === 'custom' && (
-                    <p className="mt-1.5 text-[11px] text-stone-500">
-                      {(() => {
-                        const mins = parseCustomDurationMinutes(
-                          customDurationValue,
-                          customDurationUnit,
-                        );
-                        return mins === 'invalid'
-                          ? '請輸入大於 0 的有效數字'
-                          : `將以 ${mins} 分鐘儲存`;
-                      })()}
-                    </p>
-                  )}
-
-                  {expectedDurationChoice === 'undecided' && (
-                    <p className="mt-2 border-t border-stone-200/80 pt-2 text-[11px] text-stone-500">
-                      到期改由主揪手動拍板
-                    </p>
-                  )}
+                  {expectedDurationChoice === 'custom' &&
+                    parseCustomDurationMinutes(customDurationValue, customDurationUnit) ===
+                      'invalid' && (
+                      <p className="mt-1.5 text-[11px] text-rose-600">請輸入大於 0 的有效數字</p>
+                    )}
                 </div>
               </div>
 
@@ -848,7 +848,7 @@ export function CreateEventPage() {
                     htmlFor="min-participants"
                     className="block text-xs font-semibold text-stone-700"
                   >
-                    必須人數（選填）
+                    必須人數
                   </label>
                   <input
                     id="min-participants"
@@ -857,7 +857,7 @@ export function CreateEventPage() {
                     inputMode="numeric"
                     value={minParticipants}
                     onChange={(e) => setMinParticipants(e.target.value)}
-                    placeholder="不設限"
+                    placeholder="不限"
                     className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
                   />
                 </div>
@@ -866,7 +866,7 @@ export function CreateEventPage() {
                     htmlFor="target-participants"
                     className="block text-xs font-semibold text-stone-700"
                   >
-                    期望人數（選填）
+                    期望人數
                   </label>
                   <input
                     id="target-participants"
@@ -875,7 +875,7 @@ export function CreateEventPage() {
                     inputMode="numeric"
                     value={targetParticipants}
                     onChange={(e) => setTargetParticipants(e.target.value)}
-                    placeholder="不設限"
+                    placeholder="不限"
                     className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
                   />
                 </div>
@@ -886,7 +886,7 @@ export function CreateEventPage() {
                   htmlFor="voting-deadline"
                   className="block text-xs font-semibold text-stone-700"
                 >
-                  投票截止時間（選填）
+                  投票截止時間
                 </label>
                 <input
                   id="voting-deadline"
@@ -895,9 +895,6 @@ export function CreateEventPage() {
                   onChange={(e) => setVotingDeadline(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
                 />
-                <p className="mt-1.5 text-[11px] text-stone-500">
-                  同時設定截止時間、人數門檻與固定時長可自動成團
-                </p>
               </div>
             </section>
           ) : (
@@ -952,7 +949,7 @@ export function CreateEventPage() {
                   htmlFor="max-participants"
                   className="block text-xs font-semibold text-stone-700"
                 >
-                  名額上限（選填，含主揪本人）
+                  名額上限
                 </label>
                 <input
                   id="max-participants"
@@ -961,7 +958,7 @@ export function CreateEventPage() {
                   inputMode="numeric"
                   value={maxParticipants}
                   onChange={(e) => setMaxParticipants(e.target.value)}
-                  placeholder="留空不限名額"
+                  placeholder="不限"
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -974,7 +971,7 @@ export function CreateEventPage() {
               <div className="flex items-center gap-1.5">
                 <ItineraryIcon className="h-4 w-4 text-orange-500" />
                 <h2 className="text-xs font-bold tracking-wide text-stone-600 uppercase">
-                  活動行程（選填）
+                  活動行程
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -995,20 +992,7 @@ export function CreateEventPage() {
               </div>
             </div>
 
-            {itineraryDrafts.length === 0 ? (
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-stone-200 bg-stone-50/70 px-3.5 py-3">
-                <p className="text-xs leading-relaxed text-stone-500">
-                  可先規劃行程與預估金額，建團後全團成員都能一起共編
-                </p>
-                <button
-                  type="button"
-                  onClick={addItineraryDraft}
-                  className="shrink-0 cursor-pointer rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100"
-                >
-                  開始新增
-                </button>
-              </div>
-            ) : (
+            {itineraryDrafts.length > 0 && (
               <div className="space-y-3">
                 {itineraryDrafts.map((item, idx) => (
                   <div
@@ -1020,57 +1004,95 @@ export function CreateEventPage() {
                         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 text-[10px] font-extrabold text-orange-700">
                           {idx + 1}
                         </span>
-                        行程項目
+                        {formatItineraryTimeDisplay({
+                          item_date: item.itemDate || null,
+                          start_time: item.startTime || null,
+                          end_time: item.endTime || null,
+                        }) || '未填時間'}
                       </span>
 
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveItineraryDraft(idx, -1)}
-                          aria-label={`將第 ${idx + 1} 筆行程上移`}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      <button
+                        type="button"
+                        onClick={() => removeItineraryDraft(item.localId)}
+                        aria-label={`刪除第 ${idx + 1} 筆行程`}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 transition hover:bg-rose-50"
+                      >
+                        <TrashIcon className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor={`draft-date-${item.localId}`}
+                          className="block text-[11px] font-semibold text-stone-600"
                         >
-                          <ArrowUpIcon className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === itineraryDrafts.length - 1}
-                          onClick={() => moveItineraryDraft(idx, 1)}
-                          aria-label={`將第 ${idx + 1} 筆行程下移`}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          日期
+                        </label>
+                        <input
+                          id={`draft-date-${item.localId}`}
+                          type="date"
+                          value={item.itemDate}
+                          onChange={(e) =>
+                            updateItineraryDraft(item.localId, 'itemDate', e.target.value)
+                          }
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`draft-start-${item.localId}`}
+                          className="block text-[11px] font-semibold text-stone-600"
                         >
-                          <ArrowDownIcon className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeItineraryDraft(item.localId)}
-                          aria-label={`刪除第 ${idx + 1} 筆行程`}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 transition hover:bg-rose-50"
+                          開始時間
+                        </label>
+                        <input
+                          id={`draft-start-${item.localId}`}
+                          type="time"
+                          value={item.startTime}
+                          onChange={(e) =>
+                            updateItineraryDraft(item.localId, 'startTime', e.target.value)
+                          }
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`draft-end-${item.localId}`}
+                          className="block text-[11px] font-semibold text-stone-600"
                         >
-                          <TrashIcon className="h-3.5 w-3.5" />
-                        </button>
+                          結束時間
+                        </label>
+                        <input
+                          id={`draft-end-${item.localId}`}
+                          type="time"
+                          value={item.endTime}
+                          onChange={(e) =>
+                            updateItineraryDraft(item.localId, 'endTime', e.target.value)
+                          }
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr]">
                       <div>
                         <label
-                          htmlFor={`draft-time-${item.localId}`}
+                          htmlFor={`draft-title-${item.localId}`}
                           className="block text-[11px] font-semibold text-stone-600"
                         >
-                          簡短日期時間
+                          活動名稱 <span className="text-rose-500">*</span>
                         </label>
                         <input
-                          id={`draft-time-${item.localId}`}
+                          id={`draft-title-${item.localId}`}
                           type="text"
-                          maxLength={60}
-                          value={item.timeLabel}
+                          maxLength={100}
+                          value={item.title}
                           onChange={(e) =>
-                            updateItineraryDraft(item.localId, 'timeLabel', e.target.value)
+                            updateItineraryDraft(item.localId, 'title', e.target.value)
                           }
-                          placeholder="如 12/20 14:00"
-                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                          placeholder="輸入行程名稱"
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
                         />
                       </div>
                       <div>
@@ -1079,7 +1101,7 @@ export function CreateEventPage() {
                           className="flex items-center gap-1 text-[11px] font-semibold text-stone-600"
                         >
                           <WalletIcon className="h-3 w-3 text-stone-400" />
-                          預估金額（元）
+                          預估金額
                         </label>
                         <input
                           id={`draft-cost-${item.localId}`}
@@ -1099,30 +1121,10 @@ export function CreateEventPage() {
 
                     <div>
                       <label
-                        htmlFor={`draft-title-${item.localId}`}
-                        className="block text-[11px] font-semibold text-stone-600"
-                      >
-                        活動名稱 <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        id={`draft-title-${item.localId}`}
-                        type="text"
-                        maxLength={100}
-                        value={item.title}
-                        onChange={(e) =>
-                          updateItineraryDraft(item.localId, 'title', e.target.value)
-                        }
-                        placeholder="例如：捷運站集合、吃拉麵、密室逃脫"
-                        className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
-                      />
-                    </div>
-
-                    <div>
-                      <label
                         htmlFor={`draft-details-${item.localId}`}
                         className="block text-[11px] font-semibold text-stone-600"
                       >
-                        活動細節（選填）
+                        活動細節
                       </label>
                       <textarea
                         id={`draft-details-${item.localId}`}
@@ -1131,7 +1133,7 @@ export function CreateEventPage() {
                         onChange={(e) =>
                           updateItineraryDraft(item.localId, 'details', e.target.value)
                         }
-                        placeholder="集合出口、交通方式、訂位資訊或網址…"
+                        placeholder="備註或地點說明"
                         className="mt-1 w-full resize-y rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs leading-relaxed text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
                       />
                     </div>
@@ -1144,7 +1146,7 @@ export function CreateEventPage() {
                   className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-dashed border-stone-300 bg-stone-50/50 py-2.5 text-xs font-semibold text-stone-600 transition hover:border-orange-300 hover:bg-orange-50/50 hover:text-orange-700"
                 >
                   <PlusIcon className="h-3.5 w-3.5" />
-                  再新增一筆行程
+                  新增行程
                 </button>
               </div>
             )}
@@ -1195,7 +1197,7 @@ export function CreateEventPage() {
               <div className="flex items-center gap-1.5">
                 <UsersIcon className="h-4 w-4 text-orange-500" />
                 <h2 className="text-xs font-bold tracking-wide text-stone-600 uppercase">
-                  直接邀請好友（選填）
+                  邀請好友
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -1227,7 +1229,7 @@ export function CreateEventPage() {
               </div>
             ) : friends.length === 0 ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-3.5 py-2.5">
-                <p className="text-xs text-stone-500">尚無好友，建團後可用邀請連結分享</p>
+                <p className="text-xs text-stone-500">尚無好友</p>
                 <Link
                   to="/friends"
                   className="shrink-0 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"

@@ -174,6 +174,7 @@ export function EventChatSection({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={1000}
+            data-no-autoscroll="true"
             placeholder="輸入訊息…"
             aria-label="輸入聊天室訊息"
             className="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"

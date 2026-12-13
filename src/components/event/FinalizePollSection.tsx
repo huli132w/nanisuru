@@ -1,9 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import {
-  formatDurationMinutes,
-  formatTimeRange,
-  localDateTimeInputToIsoUtc,
-} from '../../lib/datetime';
+import { formatTimeRange, localDateTimeInputToIsoUtc } from '../../lib/datetime';
 import { triggerPushNotification } from '../../lib/push';
 import { supabase } from '../../lib/supabase';
 import type { Tables } from '../../types/database.types';
@@ -21,7 +17,6 @@ interface FinalizePollSectionProps {
 
 export function FinalizePollSection({
   eventId,
-  expectedDurationMinutes,
   startValue,
   endValue,
   onStartChange,
@@ -81,19 +76,10 @@ export function FinalizePollSection({
 
   return (
     <section className="space-y-3 rounded-3xl border border-emerald-200/90 bg-gradient-to-b from-emerald-50/50 to-white p-4 shadow-2xs">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <LockIcon className="h-4 w-4 text-emerald-600" />
-          <h2 className="text-sm font-bold text-emerald-950">手動拍板定案</h2>
-        </div>
-        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-          主揪權限
-        </span>
+      <div className="flex items-center gap-1.5">
+        <LockIcon className="h-4 w-4 text-emerald-600" />
+        <h2 className="text-sm font-bold text-emerald-950">手動拍板定案</h2>
       </div>
-
-      <p className="text-[11px] text-stone-600">
-        預計時長：{formatDurationMinutes(expectedDurationMinutes)}
-      </p>
 
       <form onSubmit={(e) => void handleFinalize(e)} className="space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Avatar } from '../components/Avatar';
 import {
   BellIcon,
+  BellRingIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
@@ -43,33 +44,12 @@ const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 const NOTIFICATION_ITEMS: {
   key: NotificationPrefKey;
   label: string;
-  description: string;
 }[] = [
-  {
-    key: 'new_invite',
-    label: '新活動邀請',
-    description: '好友邀請加入活動',
-  },
-  {
-    key: 'chat_message',
-    label: '聊天室訊息',
-    description: '活動聊天室新訊息',
-  },
-  {
-    key: 'voting_deadline',
-    label: '投票截止提醒',
-    description: '投票截止或待主揪拍板',
-  },
-  {
-    key: 'event_confirmed',
-    label: '成團通知',
-    description: '投票活動拍板成團',
-  },
-  {
-    key: 'event_reminder',
-    label: '行前提醒',
-    description: '活動開始前提醒',
-  },
+  { key: 'new_invite', label: '新活動邀請' },
+  { key: 'chat_message', label: '聊天室訊息' },
+  { key: 'voting_deadline', label: '投票截止提醒' },
+  { key: 'event_confirmed', label: '成團通知' },
+  { key: 'event_reminder', label: '行前提醒' },
 ];
 
 function parseNotificationPrefs(raw: Json | undefined): NotificationPrefs {
@@ -122,10 +102,7 @@ export function SettingsPage() {
   // Current device Web Push / Capacitor push status
   const [pushStatus, setPushStatus] = useState<DevicePushStatus | 'checking'>('checking');
   const [pushBusy, setPushBusy] = useState(false);
-  const [pushFeedback, setPushFeedback] = useState<{
-    type: 'success' | 'error' | 'info';
-    text: string;
-  } | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
 
   useEffect(() => {
     setPrefs(parsedPrefs);
@@ -240,33 +217,19 @@ export function SettingsPage() {
     }
   }
 
-  async function handleEnableDevicePush() {
-    if (!user || pushBusy) return;
+  async function handleToggleDevicePush() {
+    if (!user || pushBusy || pushStatus === 'checking') return;
     setPushBusy(true);
-    setPushFeedback(null);
+    setPushError(null);
     try {
-      const result = await enablePushForCurrentDevice(user.id);
+      const result =
+        pushStatus === 'subscribed'
+          ? await disablePushForCurrentDevice(user.id)
+          : await enablePushForCurrentDevice(user.id);
       setPushStatus(result.status);
-      setPushFeedback({
-        type: result.ok ? 'success' : 'error',
-        text: result.message,
-      });
-    } finally {
-      setPushBusy(false);
-    }
-  }
-
-  async function handleDisableDevicePush() {
-    if (!user || pushBusy) return;
-    setPushBusy(true);
-    setPushFeedback(null);
-    try {
-      const result = await disablePushForCurrentDevice(user.id);
-      setPushStatus(result.status);
-      setPushFeedback({
-        type: result.ok ? 'info' : 'error',
-        text: result.message,
-      });
+      if (!result.ok) {
+        setPushError(result.message);
+      }
     } finally {
       setPushBusy(false);
     }
@@ -338,7 +301,7 @@ export function SettingsPage() {
                       onChange={(e) => setNameDraft(e.target.value)}
                       maxLength={32}
                       autoFocus
-                      placeholder="輸入你的顯示暱稱"
+                      placeholder="輸入暱稱"
                       aria-label="編輯暱稱"
                       className="min-w-0 flex-1 rounded-xl border border-orange-300 bg-stone-50 px-3 py-1.5 text-sm font-semibold text-stone-900 outline-none focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-100"
                     />
@@ -426,47 +389,10 @@ export function SettingsPage() {
             <h3 className="text-sm font-bold text-stone-900">通知設定</h3>
           </div>
 
-          {/* Device Push Registration Block */}
-          <div className="mt-3 rounded-2xl border border-orange-200/80 bg-orange-50/55 p-3.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-stone-900">裝置推播</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
-                  {pushStatus === 'subscribed'
-                    ? '已連線推播服務'
-                    : pushStatus === 'ios_needs_install'
-                      ? 'iOS 請先透過 Safari「分享」→「加入主畫面」後開啟'
-                      : pushStatus === 'denied'
-                        ? isNativePlatform()
-                          ? '已封鎖通知，請至 Android 系統設定重新開啟'
-                          : '已封鎖通知，請至瀏覽器或系統設定重新允許'
-                        : pushStatus === 'missing_vapid'
-                          ? '尚未設定 VITE_VAPID_PUBLIC_KEY'
-                          : pushStatus === 'unsupported'
-                            ? '目前瀏覽器不支援 Web Push'
-                            : '點擊下方開啟此裝置推播通知'}
-                </p>
-              </div>
-              <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  pushStatus === 'subscribed'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : pushStatus === 'denied'
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-white text-stone-600 ring-1 ring-stone-200'
-                }`}
-              >
-                {pushStatus === 'checking'
-                  ? '檢查中'
-                  : pushStatus === 'subscribed'
-                    ? '已開啟'
-                    : pushStatus === 'denied'
-                      ? '已封鎖'
-                      : '未開啟'}
-              </span>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Device Push Toggle Block */}
+          <div className="mt-3 rounded-2xl border border-stone-200/80 bg-stone-50/70 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-stone-800">裝置推播</p>
               <button
                 type="button"
                 disabled={
@@ -475,43 +401,45 @@ export function SettingsPage() {
                   pushStatus === 'unsupported' ||
                   pushStatus === 'missing_vapid'
                 }
-                onClick={() => void handleEnableDevicePush()}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-orange-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <BellIcon className="h-3.5 w-3.5" />
-                <span>
-                  {pushBusy
-                    ? '處理中…'
-                    : pushStatus === 'subscribed'
-                      ? '重新同步此裝置推播'
-                      : '開啟此裝置推播通知'}
-                </span>
-              </button>
-
-              {pushStatus === 'subscribed' && (
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  onClick={() => void handleDisableDevicePush()}
-                  className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 disabled:opacity-50"
-                >
-                  關閉此裝置推播
-                </button>
-              )}
-            </div>
-
-            {pushFeedback && (
-              <p
-                role={pushFeedback.type === 'error' ? 'alert' : 'status'}
-                className={`mt-2 text-[11px] font-medium ${
-                  pushFeedback.type === 'error'
-                    ? 'text-rose-600'
-                    : pushFeedback.type === 'success'
-                      ? 'text-emerald-700'
-                      : 'text-stone-600'
+                onClick={() => void handleToggleDevicePush()}
+                className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${
+                  pushStatus === 'subscribed'
+                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    : 'bg-orange-500 text-white shadow-2xs hover:bg-orange-600'
                 }`}
               >
-                {pushFeedback.text}
+                {pushStatus === 'subscribed' ? (
+                  <>
+                    <BellRingIcon className="h-3.5 w-3.5" />
+                    <span>{pushBusy ? '處理中…' : '關閉通知'}</span>
+                  </>
+                ) : (
+                  <>
+                    <BellIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {pushBusy || pushStatus === 'checking' ? '處理中…' : '開啟通知'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {(pushError ||
+              pushStatus === 'ios_needs_install' ||
+              pushStatus === 'denied' ||
+              pushStatus === 'missing_vapid' ||
+              pushStatus === 'unsupported') && (
+              <p role="alert" className="mt-2 text-[11px] font-medium text-rose-600">
+                {pushError ??
+                  (pushStatus === 'ios_needs_install'
+                    ? 'iOS 請先加入主畫面後開啟'
+                    : pushStatus === 'denied'
+                      ? isNativePlatform()
+                        ? '已封鎖通知，請至系統設定開啟'
+                        : '已封鎖通知，請至瀏覽器設定允許'
+                      : pushStatus === 'missing_vapid'
+                        ? '尚未設定 VITE_VAPID_PUBLIC_KEY'
+                        : '目前瀏覽器不支援推播')}
               </p>
             )}
           </div>
@@ -534,12 +462,7 @@ export function SettingsPage() {
                   key={item.key}
                   className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-stone-800">{item.label}</p>
-                    <p className="mt-0.5 text-[11px] leading-snug text-stone-500">
-                      {item.description}
-                    </p>
-                  </div>
+                  <p className="min-w-0 text-xs font-semibold text-stone-800">{item.label}</p>
                   <button
                     type="button"
                     role="switch"
@@ -651,44 +574,35 @@ export function SettingsPage() {
               )}
             </>
           ) : (
-            <>
-              <p className="mt-1.5 text-[11px] text-stone-500">網頁版與 PWA 會自動同步最新版本。</p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.location.reload()}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
-                >
-                  <RefreshIcon className="h-3.5 w-3.5" />
-                  <span>重新載入最新版</span>
-                </button>
-                <a
-                  href={getReleasesPageUrl()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100"
-                >
-                  <span>Android APK 下載頁</span>
-                </a>
-              </div>
-            </>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+              >
+                <RefreshIcon className="h-3.5 w-3.5" />
+                <span>重新載入</span>
+              </button>
+              <a
+                href={getReleasesPageUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100"
+              >
+                <span>Android APK 下載頁</span>
+              </a>
+            </div>
           )}
         </section>
 
         {/* Reserved Future Extensions */}
         <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4">
           <h3 className="text-xs font-bold tracking-wide text-stone-500 uppercase">即將推出</h3>
-          <div className="flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5">
+          <div className="flex items-center rounded-2xl bg-white px-3.5 py-2.5">
             <p className="text-xs font-semibold text-stone-600">個人預設空檔</p>
-            <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
-              即將推出
-            </span>
           </div>
-          <div className="flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5">
+          <div className="flex items-center rounded-2xl bg-white px-3.5 py-2.5">
             <p className="text-xs font-semibold text-stone-600">綁定 Discord</p>
-            <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
-              即將推出
-            </span>
           </div>
         </section>
 

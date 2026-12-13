@@ -5,6 +5,7 @@ import {
   AvailabilityEditorSection,
   type MyAvailabilityRow,
 } from '../components/event/AvailabilityEditorSection';
+import { EditEventModal } from '../components/event/EditEventModal';
 import type { EventMessageRow } from '../components/event/EventChatSection';
 import { FinalizePollSection } from '../components/event/FinalizePollSection';
 import {
@@ -23,6 +24,7 @@ import {
   ChevronRightIcon,
   ClockIcon,
   CopyIcon,
+  EditIcon,
   ItineraryIcon,
   MapPinIcon,
   PollIcon,
@@ -42,6 +44,8 @@ import {
 import {
   fetchEventItineraryItems,
   formatCurrency,
+  formatItineraryTimeDisplay,
+  sortItineraryItems,
   sumItineraryCost,
   type EventItineraryItem,
 } from '../lib/itinerary';
@@ -92,6 +96,9 @@ export function EventDetailPage() {
 
   // Instant RSVP state
   const [rsvpBusy, setRsvpBusy] = useState(false);
+
+  // Host event edit modal state
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
   // Host manual finalization controlled inputs
   const [finalizeStart, setFinalizeStart] = useState('');
@@ -299,6 +306,18 @@ export function EventDetailPage() {
       .on(
         'postgres_changes',
         {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'events',
+          filter: `id=eq.${id}`,
+        },
+        () => {
+          void loadEventRow();
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
           event: '*',
           schema: 'public',
           table: 'event_itinerary_items',
@@ -455,7 +474,7 @@ export function EventDetailPage() {
 
   async function handleInstantCancel() {
     if (!event || !user || isHost || rsvpBusy) return;
-    const ok = window.confirm('確定要取消報名此活動嗎？（取消後會釋出名額，若仍有空位可再次 +1）');
+    const ok = window.confirm('確定要取消報名嗎？');
     if (!ok) return;
 
     setActionError(null);
@@ -489,7 +508,14 @@ export function EventDetailPage() {
       ? formatDeadlineCountdown(event.voting_deadline)
       : null;
 
-  const itineraryTotalCost = useMemo(() => sumItineraryCost(itineraryItems), [itineraryItems]);
+  const sortedItineraryItems = useMemo(
+    () => sortItineraryItems(itineraryItems),
+    [itineraryItems],
+  );
+  const itineraryTotalCost = useMemo(
+    () => sumItineraryCost(sortedItineraryItems),
+    [sortedItineraryItems],
+  );
 
   return (
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
@@ -649,9 +675,21 @@ export function EventDetailPage() {
                   </div>
                 </div>
 
-                <h2 className="text-xl leading-snug font-extrabold tracking-tight text-stone-900">
-                  {event.title}
-                </h2>
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="min-w-0 text-xl leading-snug font-extrabold tracking-tight text-stone-900">
+                    {event.title}
+                  </h2>
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={() => setEditModalOpen(true)}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
+                    >
+                      <EditIcon className="h-3.5 w-3.5" />
+                      編輯
+                    </button>
+                  )}
+                </div>
 
                 {/* Location */}
                 <div className="flex items-start gap-1.5 text-xs text-stone-600">
@@ -796,55 +834,58 @@ export function EventDetailPage() {
                         活動行程
                       </h2>
                       <p className="text-[11px] text-stone-500">
-                        {itineraryItems.length > 0
-                          ? `共 ${itineraryItems.length} 項行程・全團可共編`
-                          : '尚未安排行程，點擊進入共編'}
+                        {sortedItineraryItems.length > 0
+                          ? `共 ${sortedItineraryItems.length} 項行程`
+                          : '尚未安排行程'}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {itineraryItems.length > 0 && (
+                    {sortedItineraryItems.length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-200/70">
                         <WalletIcon className="h-3.5 w-3.5 text-amber-600" />
                         {formatCurrency(itineraryTotalCost)}
                       </span>
                     )}
                     <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-orange-600">
-                      <span>{itineraryItems.length > 0 ? '查看' : '編輯'}</span>
+                      <span>{sortedItineraryItems.length > 0 ? '查看' : '編輯'}</span>
                       <ChevronRightIcon className="h-4 w-4 transition group-hover:translate-x-0.5" />
                     </span>
                   </div>
                 </div>
 
-                {itineraryItems.length > 0 && (
+                {sortedItineraryItems.length > 0 && (
                   <div className="mt-3 space-y-1.5 border-t border-stone-100 pt-2.5">
-                    {itineraryItems.slice(0, 2).map((item, idx) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 text-xs text-stone-600"
-                      >
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-stone-100 text-[10px] font-bold text-stone-500">
-                            {idx + 1}
-                          </span>
-                          {item.time_label.trim() && (
-                            <span className="shrink-0 font-medium text-stone-400">
-                              {item.time_label}
+                    {sortedItineraryItems.slice(0, 2).map((item, idx) => {
+                      const displayTime = formatItineraryTimeDisplay(item);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 text-xs text-stone-600"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-stone-100 text-[10px] font-bold text-stone-500">
+                              {idx + 1}
+                            </span>
+                            {displayTime && (
+                              <span className="shrink-0 font-mono text-[11px] font-medium text-stone-400 tabular-nums">
+                                {displayTime}
+                              </span>
+                            )}
+                            <span className="truncate font-medium text-stone-800">{item.title}</span>
+                          </div>
+                          {item.estimated_cost > 0 && (
+                            <span className="shrink-0 text-[11px] font-semibold text-stone-500">
+                              {formatCurrency(item.estimated_cost)}
                             </span>
                           )}
-                          <span className="truncate font-medium text-stone-800">{item.title}</span>
                         </div>
-                        {item.estimated_cost > 0 && (
-                          <span className="shrink-0 text-[11px] font-semibold text-stone-500">
-                            {formatCurrency(item.estimated_cost)}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                    {itineraryItems.length > 2 && (
+                      );
+                    })}
+                    {sortedItineraryItems.length > 2 && (
                       <p className="text-[11px] font-medium text-stone-400">
-                        還有 {itineraryItems.length - 2} 項行程，點擊查看完整內容…
+                        還有 {sortedItineraryItems.length - 2} 項
                       </p>
                     )}
                   </div>
@@ -1006,7 +1047,7 @@ export function EventDetailPage() {
                     <div className="border-t border-stone-100 pt-3">
                       {isHost ? (
                         <p className="rounded-2xl bg-stone-50 px-3.5 py-2.5 text-center text-xs font-semibold text-stone-600">
-                          你為主揪（已保留名額）
+                          你是活動主揪
                         </p>
                       ) : myParticipant?.rsvp_status === 'joined' ? (
                         <div className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50/80 px-3.5 py-2.5">
@@ -1048,6 +1089,18 @@ export function EventDetailPage() {
           )}
         </main>
       </div>
+
+      {editModalOpen && event && isHost && (
+        <EditEventModal
+          event={event}
+          joinedCount={joinedMembers.length}
+          onClose={() => setEditModalOpen(false)}
+          onUpdated={(updated) => {
+            setEvent(updated);
+            setEditModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

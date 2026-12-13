@@ -25,6 +25,41 @@ export default function App() {
     });
   }, [navigate]);
 
+  // Smoothly keep focused form fields visible above the mobile soft keyboard after viewport resize.
+  useEffect(() => {
+    let timerId: number | null = null;
+
+    function handleFocusIn(event: FocusEvent) {
+      const target = event.target;
+      if (
+        !(
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement
+        )
+      ) {
+        return;
+      }
+      if (target.dataset.noAutoscroll === 'true') return;
+      if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) {
+        return;
+      }
+
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        if (document.activeElement === target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 260);
+    }
+
+    document.addEventListener('focusin', handleFocusIn);
+    return () => {
+      document.removeEventListener('focusin', handleFocusIn);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, []);
+
   return (
     <AuthProvider>
       <UpdateProvider>

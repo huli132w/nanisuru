@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   ChevronLeftIcon,
   ClockIcon,
   EditIcon,
@@ -21,11 +19,13 @@ import {
   deleteEventItineraryItem,
   fetchEventItineraryItems,
   formatCurrency,
+  formatItineraryTimeDisplay,
+  normalizeTimeToHHMM,
   parseEstimatedCostInput,
-  persistItineraryOrder,
   sortItineraryItems,
   sumItineraryCost,
   updateEventItineraryItem,
+  validateItineraryTimeFields,
   type EventItineraryItem,
 } from '../lib/itinerary';
 import { supabase } from '../lib/supabase';
@@ -40,7 +40,10 @@ interface EventBasicInfo {
 interface EditorModalState {
   mode: 'create' | 'edit';
   editingId: string | null;
-  timeLabel: string;
+  itemDate: string;
+  startTime: string;
+  endTime: string;
+  legacyTimeLabel: string;
   title: string;
   details: string;
   estimatedCost: string;
@@ -49,7 +52,10 @@ interface EditorModalState {
 const EMPTY_MODAL_STATE: EditorModalState = {
   mode: 'create',
   editingId: null,
-  timeLabel: '',
+  itemDate: '',
+  startTime: '',
+  endTime: '',
+  legacyTimeLabel: '',
   title: '',
   details: '',
   estimatedCost: '',
@@ -74,8 +80,7 @@ export function EventItineraryPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Busy indicators for reorder / delete
-  const [reordering, setReordering] = useState(false);
+  // Busy indicator for delete
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const loadItinerary = useCallback(
@@ -205,7 +210,8 @@ export function EventItineraryPage() {
     };
   }, [id, user, loadItinerary]);
 
-  const totalEstimatedCost = useMemo(() => sumItineraryCost(items), [items]);
+  const sortedItems = useMemo(() => sortItineraryItems(items), [items]);
+  const totalEstimatedCost = useMemo(() => sumItineraryCost(sortedItems), [sortedItems]);
 
   function handleBack() {
     const state = location.state as { fromEventDetail?: boolean } | null;
@@ -225,10 +231,14 @@ export function EventItineraryPage() {
   }
 
   function openEditModal(item: EventItineraryItem) {
+    const hasStructured = Boolean(item.item_date || item.start_time || item.end_time);
     setFormState({
       mode: 'edit',
       editingId: item.id,
-      timeLabel: item.time_label,
+      itemDate: item.item_date?.trim() ?? '',
+      startTime: normalizeTimeToHHMM(item.start_time),
+      endTime: normalizeTimeToHHMM(item.end_time),
+      legacyTimeLabel: hasStructured ? '' : item.time_label.trim(),
       title: item.title,
       details: item.details,
       estimatedCost: item.estimated_cost > 0 ? String(item.estimated_cost) : '',
@@ -253,11 +263,31 @@ export function EventItineraryPage() {
       return;
     }
 
+    const timeError = validateItineraryTimeFields(
+      formState.itemDate,
+      formState.startTime,
+      formState.endTime,
+    );
+    if (timeError) {
+      setFormError(timeError);
+      return;
+    }
+
     const parsedCost = parseEstimatedCostInput(formState.estimatedCost);
     if (parsedCost === 'invalid') {
       setFormError('預估金額請輸入大於或等於 0 的整數。');
       return;
     }
+
+    const itemDate = formState.itemDate.trim() || null;
+    const startTime = formState.startTime.trim() || null;
+    const endTime = formState.endTime.trim() || null;
+    const computedLabel = formatItineraryTimeDisplay({
+      item_date: itemDate,
+      start_time: startTime,
+      end_time: endTime,
+      time_label: !itemDate && !startTime && !endTime ? formState.legacyTimeLabel : '',
+    });
 
     setFormError(null);
     setActionError(null);
@@ -265,16 +295,16 @@ export function EventItineraryPage() {
 
     try {
       if (formState.mode === 'create') {
-        const nextSortOrder =
-          items.length > 0 ? Math.max(...items.map((it) => it.sort_order)) + 1 : 0;
-
         const { data: created, errorMessage } = await createEventItineraryItem({
           event_id: id,
-          time_label: formState.timeLabel.trim(),
+          time_label: computedLabel,
+          item_date: itemDate,
+          start_time: startTime,
+          end_time: endTime,
           title: trimmedTitle,
           details: formState.details.trim(),
           estimated_cost: parsedCost,
-          sort_order: nextSortOrder,
+          sort_order: 0,
           created_by: user.id,
         });
 
@@ -292,7 +322,10 @@ export function EventItineraryPage() {
         const { data: updated, errorMessage } = await updateEventItineraryItem(
           formState.editingId,
           {
-            time_label: formState.timeLabel.trim(),
+            time_label: computedLabel,
+            item_date: itemDate,
+            start_time: startTime,
+            end_time: endTime,
             title: trimmedTitle,
             details: formState.details.trim(),
             estimated_cost: parsedCost,
@@ -311,36 +344,6 @@ export function EventItineraryPage() {
       }
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleMoveItem(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= items.length || reordering) return;
-
-    const previous = items;
-    const reordered = [...items];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(targetIndex, 0, moved);
-
-    const normalized = reordered.map((item, idx) => ({
-      ...item,
-      sort_order: idx,
-    }));
-
-    setActionError(null);
-    setReordering(true);
-    setItems(normalized);
-
-    try {
-      const { errorMessage } = await persistItineraryOrder(normalized.map((item) => item.id));
-      if (errorMessage) {
-        setItems(previous);
-        setActionError(`調整行程順序失敗：${errorMessage}`);
-        await loadItinerary(false);
-      }
-    } finally {
-      setReordering(false);
     }
   }
 
@@ -386,21 +389,15 @@ export function EventItineraryPage() {
             </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void loadItinerary(true)}
-              disabled={refreshing || loading}
-              aria-label="重新整理行程"
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-stone-200/90 bg-white text-stone-600 transition hover:bg-stone-100 active:scale-95 disabled:opacity-50"
-            >
-              <RefreshIcon className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            </button>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              共編
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => void loadItinerary(true)}
+            disabled={refreshing || loading}
+            aria-label="重新整理行程"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-stone-200/90 bg-white text-stone-600 transition hover:bg-stone-100 active:scale-95 disabled:opacity-50"
+          >
+            <RefreshIcon className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
         </header>
 
         {/* Main Content */}
@@ -433,16 +430,26 @@ export function EventItineraryPage() {
             <>
               {/* Summary Header Card */}
               <section className="space-y-3.5 rounded-3xl border border-stone-200/90 bg-white p-5 shadow-2xs">
-                <div>
-                  <h2 className="text-lg leading-snug font-extrabold tracking-tight text-stone-900">
-                    {eventInfo.title}
-                  </h2>
-                  {eventInfo.location.trim() && (
-                    <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
-                      <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                      <span className="truncate">{eventInfo.location}</span>
-                    </p>
-                  )}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-lg leading-snug font-extrabold tracking-tight text-stone-900">
+                      {eventInfo.title}
+                    </h2>
+                    {eventInfo.location.trim() && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-stone-500">
+                        <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                        <span className="truncate">{eventInfo.location}</span>
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:brightness-105 active:scale-[0.98]"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    新增行程
+                  </button>
                 </div>
 
                 {/* Stats Grid */}
@@ -450,7 +457,7 @@ export function EventItineraryPage() {
                   <div className="rounded-2xl bg-stone-50 px-3.5 py-3">
                     <p className="text-[11px] font-semibold text-stone-500">行程項目</p>
                     <p className="mt-1 text-lg font-extrabold tracking-tight text-stone-900">
-                      {items.length}
+                      {sortedItems.length}
                       <span className="ml-1 text-xs font-semibold text-stone-500">項</span>
                     </p>
                   </div>
@@ -465,18 +472,6 @@ export function EventItineraryPage() {
                     </p>
                   </div>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <p className="text-[11px] text-stone-500">團內所有成員皆可即時新增與共編</p>
-                  <button
-                    type="button"
-                    onClick={openCreateModal}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:brightness-105 active:scale-[0.98]"
-                  >
-                    <PlusIcon className="h-3.5 w-3.5" />
-                    新增行程
-                  </button>
-                </div>
               </section>
 
               {/* Action Error Banner */}
@@ -490,28 +485,26 @@ export function EventItineraryPage() {
               )}
 
               {/* Itinerary Items List */}
-              {items.length === 0 ? (
+              {sortedItems.length === 0 ? (
                 <section className="rounded-3xl border border-dashed border-stone-300 bg-white px-6 py-10 text-center">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-500">
                     <ItineraryIcon className="h-6 w-6" />
                   </div>
-                  <h3 className="mt-3 text-sm font-bold text-stone-800">尚未安排任何行程</h3>
-                  <p className="mt-1 text-xs text-stone-500">
-                    新增集合時間、景點與預估花費，系統會自動計算總預算
-                  </p>
+                  <h3 className="mt-3 text-sm font-bold text-stone-800">尚未安排行程</h3>
                   <button
                     type="button"
                     onClick={openCreateModal}
                     className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-600"
                   >
                     <PlusIcon className="h-3.5 w-3.5" />
-                    新增第一筆行程
+                    新增行程
                   </button>
                 </section>
               ) : (
                 <section aria-label="行程列表" className="space-y-3">
-                  {items.map((item, idx) => {
+                  {sortedItems.map((item, idx) => {
                     const isDeleting = deletingId === item.id;
+                    const displayTime = formatItineraryTimeDisplay(item);
                     return (
                       <article
                         key={item.id}
@@ -524,10 +517,10 @@ export function EventItineraryPage() {
                               {idx + 1}
                             </span>
 
-                            {item.time_label.trim() ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-700">
+                            {displayTime ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-stone-700 tabular-nums">
                                 <ClockIcon className="h-3 w-3 shrink-0 text-stone-500" />
-                                {item.time_label}
+                                {displayTime}
                               </span>
                             ) : (
                               <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10.5px] font-medium text-stone-400">
@@ -556,50 +549,25 @@ export function EventItineraryPage() {
                           </p>
                         )}
 
-                        {/* Actions Footer: Reorder + Edit + Delete */}
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-2.5">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0 || reordering}
-                              onClick={() => void handleMoveItem(idx, -1)}
-                              aria-label={`將「${item.title}」上移`}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold text-stone-600 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <ArrowUpIcon className="h-3 w-3" />
-                              上移
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === items.length - 1 || reordering}
-                              onClick={() => void handleMoveItem(idx, 1)}
-                              aria-label={`將「${item.title}」下移`}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold text-stone-600 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <ArrowDownIcon className="h-3 w-3" />
-                              下移
-                            </button>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(item)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 transition hover:bg-stone-100"
-                            >
-                              <EditIcon className="h-3 w-3 text-stone-500" />
-                              編輯
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => void handleDeleteItem(item)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
-                            >
-                              <TrashIcon className="h-3 w-3" />
-                              {isDeleting ? '刪除中…' : '刪除'}
-                            </button>
-                          </div>
+                        {/* Actions Footer: Edit + Delete */}
+                        <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-stone-100 pt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-700 transition hover:bg-stone-100"
+                          >
+                            <EditIcon className="h-3 w-3 text-stone-500" />
+                            編輯
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => void handleDeleteItem(item)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <TrashIcon className="h-3 w-3" />
+                            {isDeleting ? '刪除中…' : '刪除'}
+                          </button>
                         </div>
                       </article>
                     );
@@ -611,7 +579,7 @@ export function EventItineraryPage() {
                     className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-dashed border-stone-300 bg-white/80 py-3 text-xs font-semibold text-stone-600 transition hover:border-orange-300 hover:bg-orange-50/50 hover:text-orange-700"
                   >
                     <PlusIcon className="h-4 w-4" />
-                    新增一筆行程
+                    新增行程
                   </button>
                 </section>
               )}
@@ -631,7 +599,7 @@ export function EventItineraryPage() {
             if (e.target === e.currentTarget) closeModal();
           }}
         >
-          <div className="w-full max-w-lg rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
             <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-3">
               <div className="flex items-center gap-1.5">
                 <ItineraryIcon className="h-4 w-4 text-orange-500" />
@@ -654,47 +622,59 @@ export function EventItineraryPage() {
             </div>
 
             <form onSubmit={handleSubmitForm} className="mt-4 space-y-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Structured Date / Start Time / End Time */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div>
                   <label
-                    htmlFor="itinerary-time-label"
+                    htmlFor="itinerary-date"
                     className="block text-xs font-semibold text-stone-700"
                   >
-                    簡短日期時間
+                    日期
                   </label>
                   <input
-                    id="itinerary-time-label"
-                    type="text"
-                    maxLength={60}
-                    value={formState.timeLabel}
+                    id="itinerary-date"
+                    type="date"
+                    value={formState.itemDate}
                     onChange={(e) =>
-                      setFormState((prev) => ({ ...prev, timeLabel: e.target.value }))
+                      setFormState((prev) => ({ ...prev, itemDate: e.target.value }))
                     }
-                    placeholder="如 12/20 14:00 或 Day 1 上午"
-                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
+                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
                   />
                 </div>
 
                 <div>
                   <label
-                    htmlFor="itinerary-estimated-cost"
-                    className="flex items-center gap-1 text-xs font-semibold text-stone-700"
+                    htmlFor="itinerary-start-time"
+                    className="block text-xs font-semibold text-stone-700"
                   >
-                    <WalletIcon className="h-3.5 w-3.5 text-stone-400" />
-                    預估金額（元）
+                    開始時間
                   </label>
                   <input
-                    id="itinerary-estimated-cost"
-                    type="number"
-                    min={0}
-                    step={1}
-                    inputMode="numeric"
-                    value={formState.estimatedCost}
+                    id="itinerary-start-time"
+                    type="time"
+                    value={formState.startTime}
                     onChange={(e) =>
-                      setFormState((prev) => ({ ...prev, estimatedCost: e.target.value }))
+                      setFormState((prev) => ({ ...prev, startTime: e.target.value }))
                     }
-                    placeholder="0"
-                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
+                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="itinerary-end-time"
+                    className="block text-xs font-semibold text-stone-700"
+                  >
+                    結束時間
+                  </label>
+                  <input
+                    id="itinerary-end-time"
+                    type="time"
+                    value={formState.endTime}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, endTime: e.target.value }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
                   />
                 </div>
               </div>
@@ -713,7 +693,30 @@ export function EventItineraryPage() {
                   maxLength={100}
                   value={formState.title}
                   onChange={(e) => setFormState((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder="例如：台北車站東三門集合、吃拉麵、逛市集"
+                  placeholder="輸入行程名稱"
+                  className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="itinerary-estimated-cost"
+                  className="flex items-center gap-1 text-xs font-semibold text-stone-700"
+                >
+                  <WalletIcon className="h-3.5 w-3.5 text-stone-400" />
+                  預估金額
+                </label>
+                <input
+                  id="itinerary-estimated-cost"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={formState.estimatedCost}
+                  onChange={(e) =>
+                    setFormState((prev) => ({ ...prev, estimatedCost: e.target.value }))
+                  }
+                  placeholder="0"
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
                 />
               </div>
@@ -723,7 +726,7 @@ export function EventItineraryPage() {
                   htmlFor="itinerary-details"
                   className="block text-xs font-semibold text-stone-700"
                 >
-                  活動細節（選填）
+                  活動細節
                 </label>
                 <textarea
                   id="itinerary-details"
@@ -732,7 +735,7 @@ export function EventItineraryPage() {
                   onChange={(e) =>
                     setFormState((prev) => ({ ...prev, details: e.target.value }))
                   }
-                  placeholder="可填寫集合方式、交通路線、訂位備註或 Google 地圖連結…"
+                  placeholder="備註或地點說明"
                   className="mt-1.5 w-full resize-y rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 text-sm leading-relaxed text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
                 />
               </div>

@@ -11,6 +11,10 @@ const config: CapacitorConfig = {
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],
     },
+    // Insets (system bars + IME) are handled once in MainActivity.java to prevent double IME padding.
+    SystemBars: {
+      insetsHandling: 'disable',
+    },
   },
 };
 

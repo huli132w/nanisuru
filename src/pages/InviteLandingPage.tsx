@@ -162,7 +162,7 @@ export function InviteLandingPage() {
             <div className="text-center">
               <h1 className="text-base font-extrabold text-stone-900">邀請連結無效或活動已結束</h1>
               <p className="mt-2 text-xs leading-relaxed text-stone-500">
-                找不到代碼「<span className="font-mono font-semibold">{normalizedCode || '—'}</span>」對應的進行中活動，請向主揪確認連結是否正確。
+                邀請碼「<span className="font-mono font-semibold">{normalizedCode || '—'}</span>」無效或活動已結束。
               </p>
               <Link
                 to={user ? '/' : '/login'}

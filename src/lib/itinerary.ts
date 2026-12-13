@@ -1,9 +1,13 @@
+import { parseLocalDateString } from './datetime';
 import { supabase } from './supabase';
 
 export interface EventItineraryItem {
   id: string;
   event_id: string;
   time_label: string;
+  item_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
   title: string;
   details: string;
   estimated_cost: number;
@@ -16,6 +20,9 @@ export interface EventItineraryItem {
 export interface EventItineraryInsert {
   event_id: string;
   time_label?: string;
+  item_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
   title: string;
   details?: string;
   estimated_cost?: number;
@@ -25,6 +32,9 @@ export interface EventItineraryInsert {
 
 export interface EventItineraryUpdate {
   time_label?: string;
+  item_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
   title?: string;
   details?: string;
   estimated_cost?: number;
@@ -33,7 +43,9 @@ export interface EventItineraryUpdate {
 
 export interface ItineraryDraftItem {
   localId: string;
-  timeLabel: string;
+  itemDate: string;
+  startTime: string;
+  endTime: string;
   title: string;
   details: string;
   estimatedCost: string;
@@ -74,9 +86,10 @@ interface ItineraryTableClient {
 
 /**
  * Typed bridge for `public.event_itinerary_items` defined in
- * `supabase/migrations/0005_event_itinerary_items.sql`.
+ * `supabase/migrations/0005_event_itinerary_items.sql` and
+ * `supabase/migrations/0006_itinerary_structured_time.sql`.
  * Preserves `src/types/database.types.ts` as strictly auto-generated until
- * the migration is applied and types are regenerated via Supabase CLI.
+ * migrations are applied and types are regenerated via Supabase CLI.
  */
 function itineraryTable() {
   return (supabase as unknown as ItineraryTableClient).from('event_itinerary_items');
@@ -96,13 +109,144 @@ export function parseEstimatedCostInput(raw: string): number | 'invalid' {
   return num;
 }
 
+/**
+ * Normalizes a Postgres TIME value (e.g. "14:00:00" or "14:00") to "HH:mm".
+ */
+export function normalizeTimeToHHMM(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const match = /^(\d{2}):(\d{2})/.exec(raw.trim());
+  if (!match) return '';
+  return `${match[1]}:${match[2]}`;
+}
+
+/**
+ * Validates structured itinerary date/time inputs.
+ * Date, start time, and end time are optional, with consistency checks.
+ */
+export function validateItineraryTimeFields(
+  itemDate: string,
+  startTime: string,
+  endTime: string,
+): string | null {
+  const d = itemDate.trim();
+  const s = startTime.trim();
+  const e = endTime.trim();
+
+  if (e && !s) {
+    return '填寫結束時間時，請一併填寫開始時間。';
+  }
+  if ((s || e) && !d) {
+    return '填寫時間時，請一併選擇日期。';
+  }
+  if (s && e && e <= s) {
+    return '結束時間必須晚於開始時間。';
+  }
+  return null;
+}
+
+/**
+ * Builds the canonical display string from structured date/time fields:
+ * - date + start + end -> "12/20 14:00~16:00"
+ * - date + start       -> "12/20 14:00"
+ * - date only          -> "12/20"
+ * Falls back to legacy `time_label` when structured fields are empty.
+ */
+export function formatItineraryTimeDisplay(item: {
+  item_date?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  time_label?: string | null;
+}): string {
+  const dateStr = item.item_date?.trim() ?? '';
+  const start = normalizeTimeToHHMM(item.start_time);
+  const end = normalizeTimeToHHMM(item.end_time);
+
+  if (dateStr) {
+    const parsed = parseLocalDateString(dateStr);
+    const datePart = parsed ? `${parsed.getMonth() + 1}/${parsed.getDate()}` : dateStr;
+    if (start && end) return `${datePart} ${start}~${end}`;
+    if (start) return `${datePart} ${start}`;
+    return datePart;
+  }
+
+  if (start && end) return `${start}~${end}`;
+  if (start) return start;
+
+  return item.time_label?.trim() ?? '';
+}
+
+function compareScheduleKeys(
+  aDate: string,
+  aStart: string,
+  aEnd: string,
+  bDate: string,
+  bStart: string,
+  bEnd: string,
+): number {
+  const aHasDate = Boolean(aDate);
+  const bHasDate = Boolean(bDate);
+  if (aHasDate !== bHasDate) return aHasDate ? -1 : 1;
+
+  if (aHasDate && bHasDate && aDate !== bDate) {
+    return aDate.localeCompare(bDate);
+  }
+
+  const aHasStart = Boolean(aStart);
+  const bHasStart = Boolean(bStart);
+  if (aHasStart !== bHasStart) return aHasStart ? -1 : 1;
+
+  if (aHasStart && bHasStart && aStart !== bStart) {
+    return aStart.localeCompare(bStart);
+  }
+
+  const aHasEnd = Boolean(aEnd);
+  const bHasEnd = Boolean(bEnd);
+  if (aHasEnd !== bHasEnd) return aHasEnd ? -1 : 1;
+
+  if (aHasEnd && bHasEnd && aEnd !== bEnd) {
+    return aEnd.localeCompare(bEnd);
+  }
+
+  return 0;
+}
+
+/**
+ * Sorts itinerary items chronologically by (item_date ASC, start_time ASC, end_time ASC),
+ * placing items without a date/time at the end.
+ */
 export function sortItineraryItems(items: EventItineraryItem[]): EventItineraryItem[] {
   return [...items].sort((a, b) => {
-    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    const scheduleDiff = compareScheduleKeys(
+      a.item_date?.trim() ?? '',
+      normalizeTimeToHHMM(a.start_time),
+      normalizeTimeToHHMM(a.end_time),
+      b.item_date?.trim() ?? '',
+      normalizeTimeToHHMM(b.start_time),
+      normalizeTimeToHHMM(b.end_time),
+    );
+    if (scheduleDiff !== 0) return scheduleDiff;
+
     const createdDiff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     if (createdDiff !== 0) return createdDiff;
     return a.id.localeCompare(b.id);
   });
+}
+
+/**
+ * Sorts draft itinerary items in CreateEventPage chronologically by (itemDate, startTime, endTime),
+ * keeping undated items at the end in their insertion order.
+ */
+export function sortItineraryDrafts(drafts: ItineraryDraftItem[]): ItineraryDraftItem[] {
+  return [...drafts].sort((a, b) =>
+    compareScheduleKeys(
+      a.itemDate.trim(),
+      normalizeTimeToHHMM(a.startTime),
+      normalizeTimeToHHMM(a.endTime),
+      b.itemDate.trim(),
+      normalizeTimeToHHMM(b.startTime),
+      normalizeTimeToHHMM(b.endTime),
+    ),
+  );
 }
 
 export function sumItineraryCost(items: Pick<EventItineraryItem, 'estimated_cost'>[]): number {
@@ -118,11 +262,20 @@ export function sumItineraryCost(items: Pick<EventItineraryItem, 'estimated_cost
 export function translateItineraryError(rawMessage: string, errorCode?: string): string {
   const lower = rawMessage.toLowerCase();
   if (
+    errorCode === '42703' ||
+    errorCode === 'PGRST204' ||
+    lower.includes('item_date') ||
+    lower.includes('start_time') ||
+    lower.includes('end_time')
+  ) {
+    return '資料表尚未新增日期時間欄位，請先執行 0006_itinerary_structured_time.sql。';
+  }
+  if (
     errorCode === '42P01' ||
     errorCode === 'PGRST205' ||
     lower.includes('event_itinerary_items')
   ) {
-    return '尚未建立行程資料表，請先在 Supabase SQL Editor 執行 0005_event_itinerary_items.sql。';
+    return '尚未建立行程資料表，請先執行 0005_event_itinerary_items.sql。';
   }
   if (lower.includes('row-level security')) {
     return '你沒有編輯此活動行程的權限。';
@@ -137,7 +290,6 @@ export async function fetchEventItineraryItems(eventId: string): Promise<{
   const { data, error } = await itineraryTable()
     .select<EventItineraryItem[]>('*')
     .eq('event_id', eventId)
-    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
 
   if (error) {
@@ -252,25 +404,6 @@ export async function deleteEventItineraryItem(itemId: string): Promise<{
   if (error) {
     return {
       errorMessage: translateItineraryError(error.message, error.code),
-    };
-  }
-
-  return { errorMessage: null };
-}
-
-export async function persistItineraryOrder(orderedIds: string[]): Promise<{
-  errorMessage: string | null;
-}> {
-  const results = await Promise.all(
-    orderedIds.map((id, index) =>
-      itineraryTable().update({ sort_order: index }).eq('id', id),
-    ),
-  );
-
-  const failed = results.find((res) => res.error);
-  if (failed?.error) {
-    return {
-      errorMessage: translateItineraryError(failed.error.message, failed.error.code),
     };
   }
 
