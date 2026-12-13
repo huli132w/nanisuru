@@ -4,8 +4,17 @@ import {
   formatDeadlineCountdown,
   formatTimeRange,
 } from '../lib/datetime';
+import { formatCurrency } from '../lib/itinerary';
 import { Avatar } from './Avatar';
-import { BoltIcon, CalendarIcon, ClockIcon, MapPinIcon, PollIcon, UsersIcon } from './Icons';
+import {
+  BoltIcon,
+  CalendarIcon,
+  ClockIcon,
+  MapPinIcon,
+  PollIcon,
+  UsersIcon,
+  WalletIcon,
+} from './Icons';
 
 export type BulletinFilter = 'all' | 'voting' | 'confirmed' | 'ended';
 
@@ -37,6 +46,7 @@ export interface BulletinEventItem {
   myRsvpStatus: string | null;
   myRole: string | null;
   myJoinedAt: string | null;
+  estimatedTotalCost: number;
 }
 
 export function getEffectiveEventBucket(
@@ -186,6 +196,14 @@ export function EventCard({ event, nowMs }: EventCardProps) {
         <MapPinIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-400" />
         <span className="line-clamp-2 leading-snug">{locationText}</span>
       </div>
+
+      {/* Estimated Total Cost */}
+      {event.estimatedTotalCost > 0 && (
+        <div className="mt-1.5 flex items-start gap-1.5 text-xs text-stone-600">
+          <WalletIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-400" />
+          <span className="leading-snug">{formatCurrency(event.estimatedTotalCost)}</span>
+        </div>
+      )}
 
       {/* Optional Tags */}
       {visibleTags.length > 0 && (

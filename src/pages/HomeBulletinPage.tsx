@@ -15,6 +15,7 @@ import {
   SparklePinIcon,
 } from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
+import { fetchItineraryCostTotalsByEventIds } from '../lib/itinerary';
 import { supabase } from '../lib/supabase';
 
 interface CreatedBannerState {
@@ -153,7 +154,10 @@ export function HomeBulletinPage() {
         return;
       }
 
-      const mapped: BulletinEventItem[] = (data ?? [])
+      const rows = data ?? [];
+      const costTotals = await fetchItineraryCostTotalsByEventIds(rows.map((row) => row.id));
+
+      const mapped: BulletinEventItem[] = rows
         .map((row) => {
           const participants = row.event_participants ?? [];
           const mine = participants.find((p) => p.user_id === user.id) ?? null;
@@ -184,6 +188,7 @@ export function HomeBulletinPage() {
             myRsvpStatus: mine?.rsvp_status ?? null,
             myRole: mine?.role ?? null,
             myJoinedAt: mine?.joined_at ?? null,
+            estimatedTotalCost: costTotals.get(row.id) ?? 0,
           };
         })
         // Automatically show invited and participating events (hide declined unless host).

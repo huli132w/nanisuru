@@ -2,15 +2,21 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   BellIcon,
   BoltIcon,
   CalendarIcon,
   CheckIcon,
   ChevronLeftIcon,
   ClockIcon,
+  ItineraryIcon,
   MapPinIcon,
+  PlusIcon,
   PollIcon,
+  TrashIcon,
   UsersIcon,
+  WalletIcon,
 } from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -18,6 +24,13 @@ import {
   toLocalDateInputValue,
   toLocalDateTimeInputValue,
 } from '../lib/datetime';
+import {
+  formatCurrency,
+  insertEventItineraryItems,
+  parseEstimatedCostInput,
+  type EventItineraryInsert,
+  type ItineraryDraftItem,
+} from '../lib/itinerary';
 import { triggerPushNotification } from '../lib/push';
 import { supabase } from '../lib/supabase';
 import type { TablesInsert } from '../types/database.types';
@@ -124,6 +137,9 @@ export function CreateEventPage() {
   const [instantEnd, setInstantEnd] = useState(initialDates.instantEnd);
   const [maxParticipants, setMaxParticipants] = useState('');
 
+  // Optional itinerary drafts
+  const [itineraryDrafts, setItineraryDrafts] = useState<ItineraryDraftItem[]>([]);
+
   // Optional accepted friends to invite
   const [friends, setFriends] = useState<FriendOption[]>([]);
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
@@ -203,6 +219,53 @@ export function CreateEventPage() {
       prev.includes(friendId) ? prev.filter((id) => id !== friendId) : [...prev, friendId],
     );
   }
+
+  function addItineraryDraft() {
+    const localId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setItineraryDrafts((prev) => [
+      ...prev,
+      {
+        localId,
+        timeLabel: '',
+        title: '',
+        details: '',
+        estimatedCost: '',
+      },
+    ]);
+  }
+
+  function updateItineraryDraft(
+    localId: string,
+    field: keyof Omit<ItineraryDraftItem, 'localId'>,
+    value: string,
+  ) {
+    setItineraryDrafts((prev) =>
+      prev.map((item) => (item.localId === localId ? { ...item, [field]: value } : item)),
+    );
+  }
+
+  function removeItineraryDraft(localId: string) {
+    setItineraryDrafts((prev) => prev.filter((item) => item.localId !== localId));
+  }
+
+  function moveItineraryDraft(index: number, direction: -1 | 1) {
+    setItineraryDrafts((prev) => {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  }
+
+  const draftEstimatedTotal = itineraryDrafts.reduce((sum, item) => {
+    const parsed = parseEstimatedCostInput(item.estimatedCost);
+    return parsed === 'invalid' ? sum : sum + parsed;
+  }, 0);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -321,6 +384,41 @@ export function CreateEventPage() {
       };
     }
 
+    // Validate optional itinerary drafts before creating the event
+    const preparedItineraryRows: Omit<EventItineraryInsert, 'event_id'>[] = [];
+    for (let i = 0; i < itineraryDrafts.length; i += 1) {
+      const draft = itineraryDrafts[i];
+      const timeLabel = draft.timeLabel.trim();
+      const itemTitle = draft.title.trim();
+      const details = draft.details.trim();
+      const costRaw = draft.estimatedCost.trim();
+
+      // Skip completely empty rows
+      if (!timeLabel && !itemTitle && !details && !costRaw) {
+        continue;
+      }
+
+      if (!itemTitle) {
+        setErrorMessage(`第 ${i + 1} 筆活動行程請填寫活動名稱，或移除該筆行程。`);
+        return;
+      }
+
+      const parsedCost = parseEstimatedCostInput(costRaw);
+      if (parsedCost === 'invalid') {
+        setErrorMessage(`第 ${i + 1} 筆活動行程的預估金額請輸入大於或等於 0 的整數。`);
+        return;
+      }
+
+      preparedItineraryRows.push({
+        time_label: timeLabel,
+        title: itemTitle,
+        details,
+        estimated_cost: parsedCost,
+        sort_order: preparedItineraryRows.length,
+        created_by: user.id,
+      });
+    }
+
     setSubmitting(true);
     try {
       // Note: DB trigger `on_event_created` automatically enrolls the host into
@@ -336,6 +434,18 @@ export function CreateEventPage() {
         setErrorMessage(`建立活動失敗：${createError?.message ?? '請稍後再試'}`);
         setSubmitting(false);
         return;
+      }
+
+      // Optionally insert initial itinerary items created during event setup.
+      if (preparedItineraryRows.length > 0) {
+        const rowsWithEventId: EventItineraryInsert[] = preparedItineraryRows.map((row) => ({
+          ...row,
+          event_id: created.id,
+        }));
+        const { errorMessage: itineraryErr } = await insertEventItineraryItems(rowsWithEventId);
+        if (itineraryErr) {
+          console.warn('Initial itinerary items failed to insert:', itineraryErr);
+        }
       }
 
       // Optionally invite selected friends (permitted by `event_participants_insert_by_host` RLS).
@@ -857,6 +967,188 @@ export function CreateEventPage() {
               </div>
             </section>
           )}
+
+          {/* Optional Initial Itinerary */}
+          <section className="space-y-3 rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ItineraryIcon className="h-4 w-4 text-orange-500" />
+                <h2 className="text-xs font-bold tracking-wide text-stone-600 uppercase">
+                  活動行程（選填）
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {itineraryDrafts.length > 0 && (
+                  <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-700">
+                    {itineraryDrafts.length} 項
+                    {draftEstimatedTotal > 0 && `・${formatCurrency(draftEstimatedTotal)}`}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={addItineraryDraft}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700 transition hover:bg-orange-100"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  新增行程
+                </button>
+              </div>
+            </div>
+
+            {itineraryDrafts.length === 0 ? (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-stone-200 bg-stone-50/70 px-3.5 py-3">
+                <p className="text-xs leading-relaxed text-stone-500">
+                  可先規劃行程與預估金額，建團後全團成員都能一起共編
+                </p>
+                <button
+                  type="button"
+                  onClick={addItineraryDraft}
+                  className="shrink-0 cursor-pointer rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100"
+                >
+                  開始新增
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {itineraryDrafts.map((item, idx) => (
+                  <div
+                    key={item.localId}
+                    className="space-y-2.5 rounded-2xl border border-stone-200/90 bg-stone-50/60 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-500">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-100 text-[10px] font-extrabold text-orange-700">
+                          {idx + 1}
+                        </span>
+                        行程項目
+                      </span>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveItineraryDraft(idx, -1)}
+                          aria-label={`將第 ${idx + 1} 筆行程上移`}
+                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ArrowUpIcon className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === itineraryDrafts.length - 1}
+                          onClick={() => moveItineraryDraft(idx, 1)}
+                          aria-label={`將第 ${idx + 1} 筆行程下移`}
+                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-500 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ArrowDownIcon className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItineraryDraft(item.localId)}
+                          aria-label={`刪除第 ${idx + 1} 筆行程`}
+                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 transition hover:bg-rose-50"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor={`draft-time-${item.localId}`}
+                          className="block text-[11px] font-semibold text-stone-600"
+                        >
+                          簡短日期時間
+                        </label>
+                        <input
+                          id={`draft-time-${item.localId}`}
+                          type="text"
+                          maxLength={60}
+                          value={item.timeLabel}
+                          onChange={(e) =>
+                            updateItineraryDraft(item.localId, 'timeLabel', e.target.value)
+                          }
+                          placeholder="如 12/20 14:00"
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`draft-cost-${item.localId}`}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-stone-600"
+                        >
+                          <WalletIcon className="h-3 w-3 text-stone-400" />
+                          預估金額（元）
+                        </label>
+                        <input
+                          id={`draft-cost-${item.localId}`}
+                          type="number"
+                          min={0}
+                          step={1}
+                          inputMode="numeric"
+                          value={item.estimatedCost}
+                          onChange={(e) =>
+                            updateItineraryDraft(item.localId, 'estimatedCost', e.target.value)
+                          }
+                          placeholder="0"
+                          className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`draft-title-${item.localId}`}
+                        className="block text-[11px] font-semibold text-stone-600"
+                      >
+                        活動名稱 <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        id={`draft-title-${item.localId}`}
+                        type="text"
+                        maxLength={100}
+                        value={item.title}
+                        onChange={(e) =>
+                          updateItineraryDraft(item.localId, 'title', e.target.value)
+                        }
+                        placeholder="例如：捷運站集合、吃拉麵、密室逃脫"
+                        className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`draft-details-${item.localId}`}
+                        className="block text-[11px] font-semibold text-stone-600"
+                      >
+                        活動細節（選填）
+                      </label>
+                      <textarea
+                        id={`draft-details-${item.localId}`}
+                        rows={2}
+                        value={item.details}
+                        onChange={(e) =>
+                          updateItineraryDraft(item.localId, 'details', e.target.value)
+                        }
+                        placeholder="集合出口、交通方式、訂位資訊或網址…"
+                        className="mt-1 w-full resize-y rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs leading-relaxed text-stone-900 outline-none placeholder:text-stone-400 focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={addItineraryDraft}
+                  className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-dashed border-stone-300 bg-stone-50/50 py-2.5 text-xs font-semibold text-stone-600 transition hover:border-orange-300 hover:bg-orange-50/50 hover:text-orange-700"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  再新增一筆行程
+                </button>
+              </div>
+            )}
+          </section>
 
           {/* Reminder Offsets */}
           <section className="space-y-3 rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">

@@ -20,11 +20,14 @@ import {
   ChatIcon,
   CheckIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   ClockIcon,
   CopyIcon,
+  ItineraryIcon,
   MapPinIcon,
   PollIcon,
   UsersIcon,
+  WalletIcon,
 } from '../components/Icons';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { useAuth } from '../contexts/AuthContext';
@@ -36,6 +39,12 @@ import {
   formatTimeRange,
   toLocalDateTimeInputValue,
 } from '../lib/datetime';
+import {
+  fetchEventItineraryItems,
+  formatCurrency,
+  sumItineraryCost,
+  type EventItineraryItem,
+} from '../lib/itinerary';
 import { supabase } from '../lib/supabase';
 import type { Tables } from '../types/database.types';
 
@@ -70,6 +79,7 @@ export function EventDetailPage() {
   const [heatmapSlots, setHeatmapSlots] = useState<HeatmapSlot[]>([]);
   const [myAvailabilities, setMyAvailabilities] = useState<MyAvailabilityRow[]>([]);
   const [messages, setMessages] = useState<EventMessageRow[]>([]);
+  const [itineraryItems, setItineraryItems] = useState<EventItineraryItem[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -186,6 +196,14 @@ export function EventDetailPage() {
     }
   }, [id]);
 
+  const loadItinerary = useCallback(async () => {
+    if (!id) return;
+    const { data, errorMessage } = await fetchEventItineraryItems(id);
+    if (!errorMessage) {
+      setItineraryItems(data);
+    }
+  }, [id]);
+
   // Initial load
   useEffect(() => {
     let active = true;
@@ -212,7 +230,7 @@ export function EventDetailPage() {
           setFinalizeEnd((prev) => prev || toLocalDateTimeInputValue(endDate));
         }
 
-        const tasks: Promise<void>[] = [loadParticipants(), loadMessages()];
+        const tasks: Promise<void>[] = [loadParticipants(), loadMessages(), loadItinerary()];
         if (fetchedEvent.mode === 'poll') {
           tasks.push(loadPollData());
         }
@@ -226,7 +244,7 @@ export function EventDetailPage() {
     return () => {
       active = false;
     };
-  }, [id, user, loadEventRow, loadParticipants, loadMessages, loadPollData]);
+  }, [id, user, loadEventRow, loadParticipants, loadMessages, loadItinerary, loadPollData]);
 
   // Supabase Realtime subscriptions: event_messages, event_participants, event_availabilities
   useEffect(() => {
@@ -278,12 +296,24 @@ export function EventDetailPage() {
           void loadPollData();
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'event_itinerary_items',
+          filter: `event_id=eq.${id}`,
+        },
+        () => {
+          void loadItinerary();
+        },
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [id, user, loadEventRow, loadParticipants, loadPollData]);
+  }, [id, user, loadEventRow, loadParticipants, loadPollData, loadItinerary]);
 
   const participantsById = useMemo(() => {
     const map = new Map<string, EventMemberProfile>();
@@ -458,6 +488,8 @@ export function EventDetailPage() {
     event && event.mode === 'poll' && event.status === 'voting'
       ? formatDeadlineCountdown(event.voting_deadline)
       : null;
+
+  const itineraryTotalCost = useMemo(() => sumItineraryCost(itineraryItems), [itineraryItems]);
 
   return (
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
@@ -747,6 +779,77 @@ export function EventDetailPage() {
                   </button>
                 </div>
               </section>
+
+              {/* 1.5 Collaborative Event Itinerary Entry Card */}
+              <Link
+                to={`/events/${event.id}/itinerary`}
+                state={{ fromEventDetail: true }}
+                className="group block rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs transition hover:border-orange-300 hover:shadow-xs active:scale-[0.99]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-500 transition group-hover:bg-orange-100">
+                      <ItineraryIcon className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm font-bold text-stone-900 group-hover:text-orange-600">
+                        活動行程
+                      </h2>
+                      <p className="text-[11px] text-stone-500">
+                        {itineraryItems.length > 0
+                          ? `共 ${itineraryItems.length} 項行程・全團可共編`
+                          : '尚未安排行程，點擊進入共編'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {itineraryItems.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-200/70">
+                        <WalletIcon className="h-3.5 w-3.5 text-amber-600" />
+                        {formatCurrency(itineraryTotalCost)}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-orange-600">
+                      <span>{itineraryItems.length > 0 ? '查看' : '編輯'}</span>
+                      <ChevronRightIcon className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                    </span>
+                  </div>
+                </div>
+
+                {itineraryItems.length > 0 && (
+                  <div className="mt-3 space-y-1.5 border-t border-stone-100 pt-2.5">
+                    {itineraryItems.slice(0, 2).map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 text-xs text-stone-600"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-stone-100 text-[10px] font-bold text-stone-500">
+                            {idx + 1}
+                          </span>
+                          {item.time_label.trim() && (
+                            <span className="shrink-0 font-medium text-stone-400">
+                              {item.time_label}
+                            </span>
+                          )}
+                          <span className="truncate font-medium text-stone-800">{item.title}</span>
+                        </div>
+                        {item.estimated_cost > 0 && (
+                          <span className="shrink-0 text-[11px] font-semibold text-stone-500">
+                            {formatCurrency(item.estimated_cost)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    {itineraryItems.length > 2 && (
+                      <p className="text-[11px] font-medium text-stone-400">
+                        還有 {itineraryItems.length - 2} 項行程，點擊查看完整內容…
+                      </p>
+                    )}
+                  </div>
+                )}
+              </Link>
 
               {/* 2. Mode-Specific Interaction Section */}
               {isPoll ? (

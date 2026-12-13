@@ -9,6 +9,7 @@ import { subscribeNativePushNotificationClicks } from './lib/push';
 import { CreateEventPage } from './pages/CreateEventPage';
 import { EventChatPage } from './pages/EventChatPage';
 import { EventDetailPage } from './pages/EventDetailPage';
+import { EventItineraryPage } from './pages/EventItineraryPage';
 import { FriendsPage } from './pages/FriendsPage';
 import { HomeBulletinPage } from './pages/HomeBulletinPage';
 import { InviteLandingPage } from './pages/InviteLandingPage';
@@ -64,6 +65,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <EventChatPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/events/:id/itinerary"
+            element={
+              <ProtectedRoute>
+                <EventItineraryPage />
               </ProtectedRoute>
             }
           />
