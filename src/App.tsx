@@ -14,6 +14,7 @@ import { FriendsPage } from './pages/FriendsPage';
 import { HomeBulletinPage } from './pages/HomeBulletinPage';
 import { InviteLandingPage } from './pages/InviteLandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { PersonalAvailabilityPage } from './pages/PersonalAvailabilityPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
@@ -79,6 +80,14 @@ export default function App() {
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 
+          <Route
+            path="/settings/availability"
+            element={
+              <ProtectedRoute>
+                <PersonalAvailabilityPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/events/new"
             element={

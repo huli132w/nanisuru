@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   combineLocalDateAndTimeToIsoUtc,
   enumerateLocalDates,
@@ -6,6 +8,12 @@ import {
   toLocalDateInputValue,
   toLocalTimeInputValue,
 } from '../../lib/datetime';
+import {
+  expandPersonalAvailabilitiesToEventSlots,
+  fetchActivePersonalAvailabilities,
+  getThisWeekMonday,
+  pruneExpiredPersonalAvailabilities,
+} from '../../lib/personalAvailabilities';
 import { supabase } from '../../lib/supabase';
 import { CalendarIcon, CheckIcon, PlusIcon, TrashIcon } from '../Icons';
 
@@ -43,6 +51,12 @@ function rowToDraft(row: MyAvailabilityRow): DraftInterval {
   };
 }
 
+interface EditorFeedback {
+  type: 'success' | 'error' | 'link_to_availability';
+  text: string;
+  linkLabel?: string;
+}
+
 export function AvailabilityEditorSection({
   eventId,
   dateRangeStart,
@@ -50,12 +64,12 @@ export function AvailabilityEditorSection({
   existingRows,
   onSaved,
 }: AvailabilityEditorSectionProps) {
+  const { user } = useAuth();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftInterval | null>(null);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [importingPresets, setImportingPresets] = useState(false);
+  const [feedback, setFeedback] = useState<EditorFeedback | null>(null);
 
   // Close accordion if the row currently being edited was removed externally (e.g. via heatmap).
   useEffect(() => {
@@ -83,21 +97,21 @@ export function AvailabilityEditorSection({
   }
 
   function handleOpenRow(row: MyAvailabilityRow) {
-    if (saving) return;
+    if (saving || importingPresets) return;
     setFeedback(null);
     setActiveKey(row.id);
     setDraft(rowToDraft(row));
   }
 
   function handleOpenNew() {
-    if (saving) return;
+    if (saving || importingPresets) return;
     setFeedback(null);
     setActiveKey(NEW_SLOT_KEY);
     setDraft(buildBlankNewDraft());
   }
 
   function handleCancel() {
-    if (saving) return;
+    if (saving || importingPresets) return;
     setActiveKey(null);
     setDraft(null);
     setFeedback(null);
@@ -141,7 +155,7 @@ export function AvailabilityEditorSection({
   }
 
   async function handleSaveActive() {
-    if (!draft || !activeKey || saving) return;
+    if (!draft || !activeKey || saving || importingPresets) return;
     setFeedback(null);
 
     const startIso = combineLocalDateAndTimeToIsoUtc(draft.startDate, draft.startTime);
@@ -175,7 +189,7 @@ export function AvailabilityEditorSection({
   }
 
   async function handleDeleteRow(rowId: string) {
-    if (saving) return;
+    if (saving || importingPresets) return;
     setFeedback(null);
 
     const remaining = existingRows
@@ -183,6 +197,82 @@ export function AvailabilityEditorSection({
       .map((row) => ({ start_at: row.start_at, end_at: row.end_at }));
 
     await persistSlots(remaining, '已刪除時段');
+  }
+
+  async function handleImportPersonalAvailabilities() {
+    if (!user || saving || importingPresets) return;
+    setFeedback(null);
+    setImportingPresets(true);
+
+    try {
+      const thisWeekMondayStr = toLocalDateInputValue(getThisWeekMonday());
+      void pruneExpiredPersonalAvailabilities(user.id, thisWeekMondayStr);
+
+      const { data: personalRows, errorMessage } = await fetchActivePersonalAvailabilities(
+        user.id,
+        thisWeekMondayStr,
+      );
+      if (errorMessage) {
+        setFeedback({ type: 'error', text: errorMessage });
+        return;
+      }
+
+      if (personalRows.length === 0) {
+        setFeedback({
+          type: 'link_to_availability',
+          text: '尚未設定個人空檔',
+          linkLabel: '前往設定',
+        });
+        return;
+      }
+
+      if (!dateRangeStart) {
+        setFeedback({
+          type: 'error',
+          text: '活動尚未設定候選日期範圍，無法自動帶入。',
+        });
+        return;
+      }
+
+      const { newSlots, skippedCount, matchedCount } = expandPersonalAvailabilitiesToEventSlots(
+        personalRows,
+        dateRangeStart,
+        dateRangeEnd,
+        existingRows,
+        31,
+      );
+
+      if (matchedCount === 0) {
+        setFeedback({
+          type: 'link_to_availability',
+          text: '候選日期範圍內尚無個人空檔',
+          linkLabel: '前往編輯',
+        });
+        return;
+      }
+
+      if (newSlots.length === 0) {
+        setFeedback({
+          type: 'success',
+          text: '個人空檔皆已登記，無需重複帶入。',
+        });
+        return;
+      }
+
+      const mergedPayload = [
+        ...existingRows.map((row) => ({ start_at: row.start_at, end_at: row.end_at })),
+        ...newSlots,
+      ].sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime());
+
+      const successText =
+        skippedCount > 0
+          ? `已帶入 ${newSlots.length} 段空檔（略過 ${skippedCount} 段重複）`
+          : `已帶入 ${newSlots.length} 段個人空檔`;
+
+      await persistSlots(mergedPayload, successText);
+    } finally {
+      setImportingPresets(false);
+    }
   }
 
   function renderInlineForm(isExistingRow: boolean, rowId?: string) {
@@ -300,26 +390,47 @@ export function AvailabilityEditorSection({
 
   return (
     <section className="space-y-3 rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
-      <div className="flex items-center gap-1.5">
-        <CalendarIcon className="h-4 w-4 text-orange-500" />
-        <h2 className="text-sm font-bold text-stone-900">登記空檔</h2>
-        {existingRows.length > 0 && (
-          <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10.5px] font-bold text-orange-700">
-            {existingRows.length} 段
-          </span>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <CalendarIcon className="h-4 w-4 text-orange-500" />
+          <h2 className="text-sm font-bold text-stone-900">登記空檔</h2>
+          {existingRows.length > 0 && (
+            <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10.5px] font-bold text-orange-700">
+              {existingRows.length} 段
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={saving || importingPresets}
+          onClick={() => void handleImportPersonalAvailabilities()}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-700 transition hover:bg-orange-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {importingPresets ? '帶入中…' : '帶入個人空檔'}
+        </button>
       </div>
 
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
             feedback.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-700'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : feedback.type === 'link_to_availability'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
           }`}
         >
-          {feedback.text}
+          <span>{feedback.text}</span>
+          {feedback.type === 'link_to_availability' && (
+            <Link
+              to="/settings/availability"
+              className="shrink-0 font-bold text-orange-700 underline underline-offset-2 hover:text-orange-800"
+            >
+              {feedback.linkLabel ?? '前往設定'}
+            </Link>
+          )}
         </div>
       )}
 

@@ -12,9 +12,9 @@ import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
-import type { Tables } from '../types/database.types';
+import type { ProfileWithBio } from '../lib/profile';
 
-export type Profile = Tables<'profiles'>;
+export type Profile = ProfileWithBio;
 
 const POST_LOGIN_REDIRECT_KEY = 'nanisuru_post_login_redirect';
 const NATIVE_OAUTH_REDIRECT_URL = 'com.nanisuru.app://auth/callback';

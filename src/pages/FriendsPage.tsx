@@ -11,6 +11,7 @@ import {
 } from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
 import { sendFriendRequestByCode } from '../lib/friendsRpc';
+import { fetchCircleProfilesByIds } from '../lib/profile';
 import { supabase } from '../lib/supabase';
 
 interface FriendshipWithProfile {
@@ -23,6 +24,7 @@ interface FriendshipWithProfile {
   otherName: string;
   otherAvatar: string | null;
   otherCode: string;
+  otherBio: string;
 }
 
 export function FriendsPage() {
@@ -76,19 +78,15 @@ export function FriendsPage() {
           ),
         );
 
-        const { data: profilesData, error: profileError } = await supabase
-          .from('profiles')
-          .select('id, display_name, avatar_url, friend_code')
-          .in('id', otherIds);
+        const { data: profilesData, errorMessage: profileError } =
+          await fetchCircleProfilesByIds(otherIds);
 
         if (profileError) {
-          setLoadError(`無法讀取好友資訊：${profileError.message}`);
+          setLoadError(`無法讀取好友資訊：${profileError}`);
           return;
         }
 
-        const profileMap = new Map(
-          (profilesData ?? []).map((p) => [p.id, p]),
-        );
+        const profileMap = new Map(profilesData.map((p) => [p.id, p]));
 
         const merged: FriendshipWithProfile[] = list.map((row) => {
           const otherId = row.user_a_id === user.id ? row.user_b_id : row.user_a_id;
@@ -99,6 +97,7 @@ export function FriendsPage() {
             otherName: p?.display_name?.trim() || '好友',
             otherAvatar: p?.avatar_url ?? null,
             otherCode: p?.friend_code ?? '',
+            otherBio: p?.bio ?? '',
           };
         });
 
@@ -368,6 +367,11 @@ export function FriendsPage() {
                       <Avatar name={item.otherName} url={item.otherAvatar} size="md" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-stone-900">{item.otherName}</p>
+                        {item.otherBio && (
+                          <p className="mt-0.5 line-clamp-1 text-[11px] text-stone-600">
+                            {item.otherBio}
+                          </p>
+                        )}
                         {item.otherCode && (
                           <p className="font-mono text-[11px] text-stone-500">{item.otherCode}</p>
                         )}
@@ -446,6 +450,11 @@ export function FriendsPage() {
                         <p className="truncate text-sm font-semibold text-stone-900">
                           {item.otherName}
                         </p>
+                        {item.otherBio && (
+                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-500">
+                            {item.otherBio}
+                          </p>
+                        )}
                         {item.otherCode && (
                           <p className="font-mono text-[11px] text-stone-400">{item.otherCode}</p>
                         )}

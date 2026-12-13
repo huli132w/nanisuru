@@ -28,6 +28,7 @@ export interface EventMemberProfile {
   user_id: string;
   display_name: string;
   avatar_url: string | null;
+  bio?: string;
   role: string;
   rsvp_status: string;
   is_muted: boolean;

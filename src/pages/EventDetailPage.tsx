@@ -49,6 +49,7 @@ import {
   sumItineraryCost,
   type EventItineraryItem,
 } from '../lib/itinerary';
+import { fetchCircleProfilesByIds } from '../lib/profile';
 import { supabase } from '../lib/supabase';
 import type { Tables } from '../types/database.types';
 
@@ -138,25 +139,18 @@ export function EventDetailPage() {
     if (!id) return;
     const { data, error } = await supabase
       .from('event_participants')
-      .select(
-        `
-          user_id,
-          role,
-          rsvp_status,
-          is_muted,
-          profile:profiles!event_participants_user_id_fkey (
-            display_name,
-            avatar_url
-          )
-        `,
-      )
+      .select('user_id, role, rsvp_status, is_muted')
       .eq('event_id', id)
       .order('joined_at', { ascending: true });
 
     if (error || !data) return;
 
+    const userIds = Array.from(new Set(data.map((row) => row.user_id)));
+    const { data: profilesData } = await fetchCircleProfilesByIds(userIds);
+    const profileMap = new Map(profilesData.map((p) => [p.id, p]));
+
     const mapped: EventMemberProfile[] = data.map((row) => {
-      const p = Array.isArray(row.profile) ? row.profile[0] ?? null : row.profile;
+      const p = profileMap.get(row.user_id);
       return {
         user_id: row.user_id,
         role: row.role,
@@ -164,6 +158,7 @@ export function EventDetailPage() {
         is_muted: row.is_muted,
         display_name: p?.display_name?.trim() || '成員',
         avatar_url: p?.avatar_url ?? null,
+        bio: p?.bio ?? '',
       };
     });
     setParticipants(mapped);
@@ -342,6 +337,7 @@ export function EventDetailPage() {
           ...member,
           display_name: profile.display_name?.trim() || member.display_name,
           avatar_url: profile.avatar_url ?? member.avatar_url,
+          bio: profile.bio !== undefined ? (profile.bio?.trim() ?? '') : member.bio,
         });
       } else {
         map.set(member.user_id, member);
@@ -955,32 +951,56 @@ export function EventDetailPage() {
                       </span>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <ul className="mt-3 divide-y divide-stone-100">
                       {joinedMembers.map((member) => (
-                        <span
+                        <li
                           key={member.user_id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 py-1 pr-3 pl-1 text-xs font-medium text-stone-800"
+                          className="flex items-start gap-2.5 py-2 first:pt-0.5 last:pb-0.5"
                         >
-                          <Avatar name={member.display_name} url={member.avatar_url} size="xs" />
-                          <span>{member.display_name}</span>
-                          {member.role === 'host' && (
-                            <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
-                              主揪
-                            </span>
-                          )}
-                        </span>
+                          <Avatar name={member.display_name} url={member.avatar_url} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-stone-800">
+                                {member.display_name}
+                              </span>
+                              {member.role === 'host' && (
+                                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
+                                  主揪
+                                </span>
+                              )}
+                            </div>
+                            {member.bio && (
+                              <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-500">
+                                {member.bio}
+                              </p>
+                            )}
+                          </div>
+                        </li>
                       ))}
                       {invitedMembers.map((member) => (
-                        <span
+                        <li
                           key={member.user_id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-stone-300 bg-white py-1 pr-3 pl-1 text-xs text-stone-500"
+                          className="flex items-start gap-2.5 py-2 opacity-75 first:pt-0.5 last:pb-0.5"
                         >
-                          <Avatar name={member.display_name} url={member.avatar_url} size="xs" />
-                          <span>{member.display_name}</span>
-                          <span className="text-[10px] text-stone-400">待回覆</span>
-                        </span>
+                          <Avatar name={member.display_name} url={member.avatar_url} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-medium text-stone-600">
+                                {member.display_name}
+                              </span>
+                              <span className="shrink-0 rounded-full border border-dashed border-stone-300 px-1.5 py-0.2 text-[10px] text-stone-400">
+                                待回覆
+                              </span>
+                            </div>
+                            {member.bio && (
+                              <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-400">
+                                {member.bio}
+                              </p>
+                            )}
+                          </div>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   </section>
                 </>
               ) : (
@@ -1018,23 +1038,34 @@ export function EventDetailPage() {
                     </div>
                   )}
 
-                  {/* Joined Member Chips */}
-                  <div className="flex flex-wrap gap-2">
+                  {/* Joined Members List */}
+                  <ul className="divide-y divide-stone-100">
                     {joinedMembers.map((member) => (
-                      <span
+                      <li
                         key={member.user_id}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/50 py-1 pr-3 pl-1 text-xs font-medium text-stone-800"
+                        className="flex items-start gap-2.5 py-2 first:pt-0.5 last:pb-0.5"
                       >
-                        <Avatar name={member.display_name} url={member.avatar_url} size="xs" />
-                        <span>{member.display_name}</span>
-                        {member.role === 'host' && (
-                          <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                            主揪
-                          </span>
-                        )}
-                      </span>
+                        <Avatar name={member.display_name} url={member.avatar_url} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold text-stone-800">
+                              {member.display_name}
+                            </span>
+                            {member.role === 'host' && (
+                              <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                                主揪
+                              </span>
+                            )}
+                          </div>
+                          {member.bio && (
+                            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-500">
+                              {member.bio}
+                            </p>
+                          )}
+                        </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
 
                   {invitedMembers.length > 0 && (
                     <p className="text-[11px] text-stone-400">

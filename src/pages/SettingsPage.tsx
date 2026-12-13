@@ -4,16 +4,20 @@ import {
   BellIcon,
   BellRingIcon,
   CheckIcon,
-  CopyIcon,
   DownloadIcon,
   EditIcon,
   LogOutIcon,
   RefreshIcon,
-  XIcon,
 } from '../components/Icons';
+import { PersonalAvailabilityPreviewCard } from '../components/settings/PersonalAvailabilityPreviewCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useAppUpdate } from '../contexts/UpdateContext';
 import { getReleasesPageUrl } from '../lib/appUpdater';
+import {
+  MAX_BIO_LENGTH,
+  MAX_DISPLAY_NAME_LENGTH,
+  updateMyProfileDetails,
+} from '../lib/profile';
 import {
   disablePushForCurrentDevice,
   enablePushForCurrentDevice,
@@ -75,20 +79,21 @@ export function SettingsPage() {
     checkForUpdates,
     openUpdateDialog,
   } = useAppUpdate();
-  const [copiedCode, setCopiedCode] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [updateFeedback, setUpdateFeedback] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
 
-  // Nickname editing state
-  const [editingName, setEditingName] = useState(false);
+  // Profile (nickname + bio) editing state
+  const [editingProfile, setEditingProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
-  const [savingName, setSavingName] = useState(false);
-  const [nameFeedback, setNameFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [bioDraft, setBioDraft] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Notification preferences state
   const parsedPrefs = useMemo(
@@ -126,57 +131,69 @@ export function SettingsPage() {
     profile?.display_name?.trim() ||
     (typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '') ||
     '夥伴';
+  const currentBio = profile?.bio?.trim() ?? '';
 
-  function startEditingName() {
+  function startEditingProfile() {
     setNameDraft(displayName);
-    setNameFeedback(null);
-    setEditingName(true);
+    setBioDraft(profile?.bio ?? '');
+    setProfileFeedback(null);
+    setEditingProfile(true);
   }
 
-  function cancelEditingName() {
-    setEditingName(false);
-    setNameFeedback(null);
+  function cancelEditingProfile() {
+    setEditingProfile(false);
+    setProfileFeedback(null);
   }
 
-  async function handleSaveDisplayName(e: FormEvent) {
+  async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
     if (!user) return;
-    const trimmed = nameDraft.trim();
-    if (!trimmed) {
-      setNameFeedback({ type: 'error', text: '暱稱不可為空白。' });
+    const trimmedName = nameDraft.trim();
+    const trimmedBio = bioDraft.trim();
+
+    if (!trimmedName) {
+      setProfileFeedback({ type: 'error', text: '暱稱不可為空白。' });
       return;
     }
-    if (trimmed.length > 32) {
-      setNameFeedback({ type: 'error', text: '暱稱請控制在 32 字以內。' });
+    if (trimmedName.length > MAX_DISPLAY_NAME_LENGTH) {
+      setProfileFeedback({
+        type: 'error',
+        text: `暱稱請控制在 ${MAX_DISPLAY_NAME_LENGTH} 字以內。`,
+      });
+      return;
+    }
+    if (trimmedBio.length > MAX_BIO_LENGTH) {
+      setProfileFeedback({
+        type: 'error',
+        text: `簡介請控制在 ${MAX_BIO_LENGTH} 字以內。`,
+      });
       return;
     }
 
-    setSavingName(true);
-    setNameFeedback(null);
+    setSavingProfile(true);
+    setProfileFeedback(null);
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({ display_name: trimmed })
-        .eq('id', user.id)
-        .select('*')
-        .single();
+      const { data, errorMessage } = await updateMyProfileDetails(user.id, {
+        display_name: trimmedName,
+        bio: trimmedBio,
+      });
 
-      if (error || !data) {
-        setNameFeedback({
+      if (errorMessage || !data) {
+        setProfileFeedback({
           type: 'error',
-          text: `儲存暱稱失敗：${error?.message ?? '請稍後再試'}`,
+          text: `儲存資料失敗：${errorMessage ?? '請稍後再試'}`,
         });
         return;
       }
 
       setProfileLocally(data);
-      setEditingName(false);
-      setNameFeedback({ type: 'success', text: '暱稱已更新！' });
+      setEditingProfile(false);
+      setProfileFeedback({ type: 'success', text: '個人資料已更新！' });
       window.setTimeout(() => {
-        setNameFeedback((prev) => (prev?.type === 'success' ? null : prev));
+        setProfileFeedback((prev) => (prev?.type === 'success' ? null : prev));
       }, 2400);
     } finally {
-      setSavingName(false);
+      setSavingProfile(false);
     }
   }
 
@@ -235,17 +252,6 @@ export function SettingsPage() {
     }
   }
 
-  async function handleCopyFriendCode() {
-    if (!profile?.friend_code) return;
-    try {
-      await navigator.clipboard.writeText(profile.friend_code);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      window.prompt('你的好友代碼：', profile.friend_code);
-    }
-  }
-
   async function handleCheckForUpdates() {
     setUpdateFeedback(null);
     const outcome = await checkForUpdates({ manual: true });
@@ -286,101 +292,130 @@ export function SettingsPage() {
       </header>
 
       <main className="flex-1 space-y-4 px-4 py-5">
-        {/* Profile Summary & Nickname Edit */}
+        {/* Profile Summary & Bio Edit */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
           <div className="flex items-start gap-3.5">
             <Avatar name={displayName} url={profile?.avatar_url} size="lg" />
 
             <div className="min-w-0 flex-1">
-              {editingName ? (
-                <form onSubmit={(e) => void handleSaveDisplayName(e)} className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={nameDraft}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                      maxLength={32}
-                      autoFocus
-                      placeholder="輸入暱稱"
-                      aria-label="編輯暱稱"
-                      className="min-w-0 flex-1 rounded-xl border border-orange-300 bg-stone-50 px-3 py-1.5 text-sm font-semibold text-stone-900 outline-none focus:border-orange-500 focus:bg-white focus:ring-2 focus:ring-orange-100"
-                    />
-                    <button
-                      type="submit"
-                      disabled={savingName}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-60"
-                    >
-                      <CheckIcon className="h-3.5 w-3.5" />
-                      {savingName ? '儲存中' : '儲存'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingName}
-                      onClick={cancelEditingName}
-                      aria-label="取消編輯暱稱"
-                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-stone-200 bg-white p-1.5 text-stone-500 transition hover:bg-stone-100"
-                    >
-                      <XIcon className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-base font-bold text-stone-900">{displayName}</h2>
-                    <p className="truncate text-xs text-stone-500">{user?.email ?? 'Google 帳號'}</p>
-                  </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-bold text-stone-900">{displayName}</h2>
+                  <p className="truncate text-xs text-stone-500">{user?.email ?? 'Google 帳號'}</p>
+                </div>
+                {!editingProfile && (
                   <button
                     type="button"
-                    onClick={startEditingName}
+                    onClick={startEditingProfile}
                     className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700"
                   >
                     <EditIcon className="h-3.5 w-3.5" />
-                    編輯暱稱
+                    編輯資料
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
-              {nameFeedback && (
+              {profileFeedback && (
                 <p
-                  role={nameFeedback.type === 'error' ? 'alert' : 'status'}
+                  role={profileFeedback.type === 'error' ? 'alert' : 'status'}
                   className={`mt-2 text-xs font-medium ${
-                    nameFeedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'
+                    profileFeedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'
                   }`}
                 >
-                  {nameFeedback.text}
+                  {profileFeedback.text}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between rounded-2xl bg-stone-50 px-3.5 py-2.5">
-            <div>
-              <p className="text-[11px] font-medium text-stone-400">我的好友代碼</p>
-              <p className="font-mono text-sm font-bold tracking-widest text-stone-800">
-                {profile?.friend_code ?? '載入中…'}
-              </p>
-            </div>
+          {editingProfile ? (
+            <form
+              onSubmit={(e) => void handleSaveProfile(e)}
+              className="mt-4 space-y-3 rounded-2xl border border-orange-200 bg-orange-50/40 p-3.5"
+            >
+              <div>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="profile-name-input" className="text-[11px] font-semibold text-stone-600">
+                    暱稱
+                  </label>
+                  <span className="text-[10.5px] text-stone-400">
+                    {nameDraft.length}/{MAX_DISPLAY_NAME_LENGTH}
+                  </span>
+                </div>
+                <input
+                  id="profile-name-input"
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  maxLength={MAX_DISPLAY_NAME_LENGTH}
+                  autoFocus
+                  placeholder="輸入暱稱"
+                  className="mt-1 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-900 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="profile-bio-input" className="text-[11px] font-semibold text-stone-600">
+                    簡介
+                  </label>
+                  <span className="text-[10.5px] text-stone-400">
+                    {bioDraft.length}/{MAX_BIO_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="profile-bio-input"
+                  value={bioDraft}
+                  onChange={(e) => setBioDraft(e.target.value)}
+                  maxLength={MAX_BIO_LENGTH}
+                  rows={3}
+                  placeholder="尚未填寫簡介"
+                  className="mt-1 w-full resize-none rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs leading-relaxed text-stone-900 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={savingProfile}
+                  onClick={cancelEditingProfile}
+                  className="flex-1 cursor-pointer rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-600 transition hover:bg-stone-100 disabled:opacity-60"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="flex flex-[2] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-stone-800 disabled:opacity-60"
+                >
+                  <CheckIcon className="h-3.5 w-3.5" />
+                  <span>{savingProfile ? '儲存中…' : '儲存'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
             <button
               type="button"
-              disabled={!profile?.friend_code}
-              onClick={() => void handleCopyFriendCode()}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+              onClick={startEditingProfile}
+              aria-label="編輯簡介"
+              className="mt-4 block w-full cursor-pointer rounded-2xl bg-stone-50 px-3.5 py-2.5 text-left transition hover:bg-stone-100/80"
             >
-              {copiedCode ? (
+              {currentBio ? (
                 <>
-                  <CheckIcon className="h-3.5 w-3.5 text-emerald-600" />
-                  已複製
+                  <p className="text-[11px] font-medium text-stone-400">簡介</p>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-stone-700">
+                    {currentBio}
+                  </p>
                 </>
               ) : (
-                <>
-                  <CopyIcon className="h-3.5 w-3.5" />
-                  複製
-                </>
+                <p className="text-xs text-stone-400">尚未填寫簡介</p>
               )}
             </button>
-          </div>
+          )}
         </section>
+
+        {/* Personal 4-Week Availability Mini Preview */}
+        <PersonalAvailabilityPreviewCard userId={user?.id} />
 
         {/* Notification Preferences */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
@@ -598,9 +633,6 @@ export function SettingsPage() {
         {/* Reserved Future Extensions */}
         <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4">
           <h3 className="text-xs font-bold tracking-wide text-stone-500 uppercase">即將推出</h3>
-          <div className="flex items-center rounded-2xl bg-white px-3.5 py-2.5">
-            <p className="text-xs font-semibold text-stone-600">個人預設空檔</p>
-          </div>
           <div className="flex items-center rounded-2xl bg-white px-3.5 py-2.5">
             <p className="text-xs font-semibold text-stone-600">綁定 Discord</p>
           </div>
