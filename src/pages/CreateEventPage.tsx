@@ -395,7 +395,7 @@ export function CreateEventPage() {
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
       <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
         {/* Sticky Top Bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200/80 bg-[#faf8f5]/95 px-4 py-3.5 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200 bg-[#faf8f5] px-4 pt-[calc(0.875rem+env(safe-area-inset-top))] pb-3.5">
           <button
             type="button"
             onClick={() => navigate(-1)}
@@ -408,7 +408,7 @@ export function CreateEventPage() {
           <span className="w-14" aria-hidden="true" />
         </header>
 
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5 px-4 pt-4 pb-10">
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5 px-4 pt-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
           {/* Dual-Track Mode Switcher */}
           <section aria-label="揪團模式選擇">
             <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-stone-200/70 p-1.5">
@@ -431,7 +431,7 @@ export function CreateEventPage() {
                   投票揪團
                 </span>
                 <span className="mt-0.5 text-[11px] leading-snug text-stone-500">
-                  先約日期範圍，熱力圖挑時段
+                  熱力圖挑時段
                 </span>
               </button>
 
@@ -454,7 +454,7 @@ export function CreateEventPage() {
                   即時成團
                 </span>
                 <span className="mt-0.5 text-[11px] leading-snug text-stone-500">
-                  鎖定單一時段，好友一鍵 +1
+                  固定時段一鍵 +1
                 </span>
               </button>
             </div>
@@ -718,15 +718,15 @@ export function CreateEventPage() {
                           customDurationUnit,
                         );
                         return mins === 'invalid'
-                          ? '請輸入大於 0 的數字，系統將自動換算為分鐘儲存。'
-                          : `將以 ${mins} 分鐘儲存（可用於到期自動計算連續時段）。`;
+                          ? '請輸入大於 0 的有效數字'
+                          : `將以 ${mins} 分鐘儲存`;
                       })()}
                     </p>
                   )}
 
                   {expectedDurationChoice === 'undecided' && (
                     <p className="mt-2 border-t border-stone-200/80 pt-2 text-[11px] text-stone-500">
-                      未指定固定時長，到期時不會自動成團，改由主揪依熱力圖手動拍板。
+                      到期改由主揪手動拍板
                     </p>
                   )}
                 </div>
@@ -785,8 +785,8 @@ export function CreateEventPage() {
                   onChange={(e) => setVotingDeadline(e.target.value)}
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-xs font-medium text-stone-900 outline-none focus:border-amber-400 focus:bg-white focus:ring-2 focus:ring-amber-100"
                 />
-                <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
-                  同時設定截止時間、人數門檻與固定時長時，到期將自動取最高票成團；未設門檻或時長設為「未定」者，將推播提醒主揪手動拍板。
+                <p className="mt-1.5 text-[11px] text-stone-500">
+                  同時設定截止時間、人數門檻與固定時長可自動成團
                 </p>
               </div>
             </section>
@@ -851,12 +851,9 @@ export function CreateEventPage() {
                   inputMode="numeric"
                   value={maxParticipants}
                   onChange={(e) => setMaxParticipants(e.target.value)}
-                  placeholder="留空表示不限名額"
+                  placeholder="留空不限名額"
                   className="mt-1.5 w-full rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-emerald-400 focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
-                <p className="mt-1.5 text-[11px] text-stone-500">
-                  設定名額上限後，成員一鍵「+1」達上限時將自動鎖團防止超賣。
-                </p>
               </div>
             </section>
           )}
@@ -869,9 +866,6 @@ export function CreateEventPage() {
                 行前提醒時間
               </h2>
             </div>
-            <p className="text-[11px] text-stone-500">
-              活動成團後，系統會於勾選的時間點推播提醒未靜音的參與成員。
-            </p>
             <div className="grid grid-cols-2 gap-2">
               {REMINDER_OPTIONS.map((option) => {
                 const checked = reminderOffsets.includes(option.minutes);
@@ -941,9 +935,7 @@ export function CreateEventPage() {
               </div>
             ) : friends.length === 0 ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl bg-stone-50 px-3.5 py-2.5">
-                <p className="text-xs leading-relaxed text-stone-500">
-                  目前尚無已加入的好友。可先加好友，或建團後直接複製邀請連結傳給朋友！
-                </p>
+                <p className="text-xs text-stone-500">尚無好友，建團後可用邀請連結分享</p>
                 <Link
                   to="/friends"
                   className="shrink-0 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"

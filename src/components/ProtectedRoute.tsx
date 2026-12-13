@@ -18,14 +18,25 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
           <div className="h-8 w-20 animate-pulse rounded-full bg-stone-200/70" />
           <div className="h-8 w-20 animate-pulse rounded-full bg-stone-200/70" />
         </div>
-        <div className="columns-2 gap-3">
-          {[140, 172, 160, 132].map((height, idx) => (
-            <div
-              key={idx}
-              style={{ height }}
-              className="mb-3 break-inside-avoid animate-pulse rounded-2xl bg-white p-3.5 shadow-xs ring-1 ring-stone-200/60"
-            />
-          ))}
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {[140, 160].map((height, idx) => (
+              <div
+                key={idx}
+                style={{ height }}
+                className="animate-pulse rounded-2xl border border-stone-200/70 bg-white p-3.5 shadow-xs"
+              />
+            ))}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {[172, 132].map((height, idx) => (
+              <div
+                key={idx}
+                style={{ height }}
+                className="animate-pulse rounded-2xl border border-stone-200/70 bg-white p-3.5 shadow-xs"
+              />
+            ))}
+          </div>
         </div>
       </div>
     );

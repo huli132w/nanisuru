@@ -221,6 +221,19 @@ export function HomeBulletinPage() {
     return sortBulletinEvents(list, nowMs);
   }, [events, activeFilter, nowMs]);
 
+  const { leftColumnEvents, rightColumnEvents } = useMemo(() => {
+    const left: BulletinEventItem[] = [];
+    const right: BulletinEventItem[] = [];
+    filteredEvents.forEach((item, index) => {
+      if (index % 2 === 0) {
+        left.push(item);
+      } else {
+        right.push(item);
+      }
+    });
+    return { leftColumnEvents: left, rightColumnEvents: right };
+  }, [filteredEvents]);
+
   async function handleCopyInviteLink(code: string) {
     const url = `${window.location.origin}/invite/${code}`;
     try {
@@ -240,18 +253,15 @@ export function HomeBulletinPage() {
   return (
     <div className="flex flex-1 flex-col">
       {/* Sticky Top Header & Filter Pills */}
-      <header className="sticky top-0 z-20 border-b border-stone-200/75 bg-[#faf8f5]/92 px-4 pt-4 pb-3 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-stone-200 bg-[#faf8f5] px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-xs">
               <SparklePinIcon className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-lg leading-tight font-extrabold tracking-tight text-stone-900">
-                大公布欄
-              </h1>
-              <p className="text-[11px] text-stone-500">哈囉 {displayName}，看看最近有什麼局</p>
-            </div>
+            <h1 className="text-lg leading-tight font-extrabold tracking-tight text-stone-900">
+              大公布欄
+            </h1>
           </div>
 
           <div className="flex items-center gap-2">
@@ -306,17 +316,14 @@ export function HomeBulletinPage() {
       </header>
 
       {/* Main Bulletin Board Content */}
-      <main className="flex-1 px-4 pt-4 pb-8">
+      <main className="flex-1 px-4 pt-4 pb-28">
         {/* Newly Created Event Banner */}
         {createdBanner && (
-          <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-emerald-950 shadow-xs">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-emerald-800">活動已張貼到公布欄！</p>
-                <p className="mt-0.5 truncate text-xs text-emerald-900/80">
-                  「{createdBanner.title}」已建立，快把連結丟給朋友吧
-                </p>
-              </div>
+          <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-950 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-xs font-bold text-emerald-800">
+                已建立「{createdBanner.title}」
+              </p>
               <button
                 type="button"
                 onClick={() => setCreatedBanner(null)}
@@ -334,12 +341,12 @@ export function HomeBulletinPage() {
                 {copiedCode ? (
                   <>
                     <CheckIcon className="h-3.5 w-3.5" />
-                    已複製連結
+                    已複製
                   </>
                 ) : (
                   <>
                     <CopyIcon className="h-3.5 w-3.5" />
-                    複製邀請連結
+                    邀請連結
                   </>
                 )}
               </button>
@@ -347,7 +354,7 @@ export function HomeBulletinPage() {
                 to={`/events/${createdBanner.id}`}
                 className="inline-flex items-center rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
               >
-                查看活動頁
+                查看活動
               </Link>
             </div>
           </div>
@@ -370,37 +377,48 @@ export function HomeBulletinPage() {
           </div>
         )}
 
-        {/* Skeleton Masonry Loading */}
+        {/* Skeleton Two-Column Flex Loading */}
         {loading ? (
-          <div aria-busy="true" className="columns-2 gap-3">
-            {[164, 198, 184, 152, 176, 168].map((height, idx) => (
-              <div
-                key={idx}
-                style={{ height }}
-                className="mb-3 break-inside-avoid animate-pulse rounded-2xl border border-stone-200/70 bg-white p-3.5"
-              >
-                <div className="h-4 w-14 rounded-full bg-stone-200/80" />
-                <div className="mt-3 h-4 w-4/5 rounded bg-stone-200/80" />
-                <div className="mt-2 h-10 w-full rounded-xl bg-stone-100" />
-                <div className="mt-3 h-3 w-3/5 rounded bg-stone-200/70" />
-              </div>
-            ))}
+          <div aria-busy="true" className="flex items-start gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {[164, 184, 176].map((height, idx) => (
+                <div
+                  key={idx}
+                  style={{ height }}
+                  className="animate-pulse rounded-2xl border border-stone-200/70 bg-white p-3.5"
+                >
+                  <div className="h-4 w-14 rounded-full bg-stone-200/80" />
+                  <div className="mt-3 h-4 w-4/5 rounded bg-stone-200/80" />
+                  <div className="mt-2 h-10 w-full rounded-xl bg-stone-100" />
+                  <div className="mt-3 h-3 w-3/5 rounded bg-stone-200/70" />
+                </div>
+              ))}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {[198, 152, 168].map((height, idx) => (
+                <div
+                  key={idx}
+                  style={{ height }}
+                  className="animate-pulse rounded-2xl border border-stone-200/70 bg-white p-3.5"
+                >
+                  <div className="h-4 w-14 rounded-full bg-stone-200/80" />
+                  <div className="mt-3 h-4 w-4/5 rounded bg-stone-200/80" />
+                  <div className="mt-2 h-10 w-full rounded-xl bg-stone-100" />
+                  <div className="mt-3 h-3 w-3/5 rounded bg-stone-200/70" />
+                </div>
+              ))}
+            </div>
           </div>
         ) : filteredEvents.length === 0 ? (
           /* Empty State */
-          <section className="mt-6 rounded-3xl border border-dashed border-stone-300 bg-white/80 px-6 py-12 text-center">
+          <section className="mt-6 rounded-3xl border border-dashed border-stone-300 bg-white px-6 py-10 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-500">
               <SparklePinIcon className="h-6 w-6" />
             </div>
-            <h2 className="mt-4 text-base font-bold text-stone-800">
-              {activeFilter === 'all' ? '公布欄還是空的' : '這個分類目前沒有活動'}
+            <h2 className="mt-3.5 text-base font-bold text-stone-800">
+              {activeFilter === 'all' ? '目前沒有活動' : '此分類目前沒有活動'}
             </h2>
-            <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-stone-500">
-              {activeFilter === 'all'
-                ? '點右下角「開團」發起投票或即時局，或透過朋友分享的邀請連結加入活動！'
-                : '切換其他狀態分頁看看，或直接開一個新的熟人小局吧。'}
-            </p>
-            <div className="mt-5 flex justify-center gap-2">
+            <div className="mt-4 flex justify-center gap-2">
               {activeFilter !== 'all' && (
                 <button
                   type="button"
@@ -415,22 +433,29 @@ export function HomeBulletinPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-600"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
-                發起第一個活動
+                發起活動
               </Link>
             </div>
           </section>
         ) : (
-          /* Two-column Mobile Masonry Card Wall */
-          <section aria-label="活動卡片牆" className="columns-2 gap-3">
-            {filteredEvents.map((event) => (
-              <EventCard key={event.id} event={event} nowMs={nowMs} />
-            ))}
+          /* Two-column Flex Masonry Card Wall (WebView-safe) */
+          <section aria-label="活動卡片牆" className="flex items-start gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {leftColumnEvents.map((event) => (
+                <EventCard key={event.id} event={event} nowMs={nowMs} />
+              ))}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {rightColumnEvents.map((event) => (
+                <EventCard key={event.id} event={event} nowMs={nowMs} />
+              ))}
+            </div>
           </section>
         )}
       </main>
 
       {/* Bottom-Right Floating Create Event Button (FAB) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-20 mx-auto flex max-w-xl justify-end px-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+max(0.5rem,env(safe-area-inset-bottom)))] z-40 mx-auto flex max-w-xl justify-end px-4">
         <Link
           to="/events/new"
           aria-label="開團建立新活動"

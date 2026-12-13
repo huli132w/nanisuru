@@ -47,7 +47,7 @@ export function UpdatePromptModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 px-4 py-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/55 px-4 py-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="app-update-modal-title"
@@ -107,7 +107,7 @@ export function UpdatePromptModal() {
           {dialogPhase === 'prompt' && (
             <>
               <p className="text-sm leading-relaxed text-stone-700">
-                有新的 Nanisuru 版本可供更新，是否要立即下載並安裝？直接覆蓋更新不會清除登入狀態與資料。
+                可立即下載並覆蓋更新，不會清除登入狀態與資料。
               </p>
 
               {availableUpdate.notes && (
@@ -142,7 +142,7 @@ export function UpdatePromptModal() {
           {dialogPhase === 'downloading' && (
             <>
               <p className="text-xs leading-relaxed text-stone-600">
-                正在從 GitHub Releases 下載安裝檔，完成後會自動開啟 Android 安裝視窗，請保持網路連線。
+                下載完成後將自動開啟系統安裝視窗，請保持網路連線。
               </p>
 
               <div className="space-y-2">

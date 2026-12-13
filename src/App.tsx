@@ -7,6 +7,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { UpdateProvider } from './contexts/UpdateContext';
 import { subscribeNativePushNotificationClicks } from './lib/push';
 import { CreateEventPage } from './pages/CreateEventPage';
+import { EventChatPage } from './pages/EventChatPage';
 import { EventDetailPage } from './pages/EventDetailPage';
 import { FriendsPage } from './pages/FriendsPage';
 import { HomeBulletinPage } from './pages/HomeBulletinPage';
@@ -55,6 +56,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <EventDetailPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/events/:id/chat"
+            element={
+              <ProtectedRoute>
+                <EventChatPage />
               </ProtectedRoute>
             }
           />

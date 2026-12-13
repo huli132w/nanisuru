@@ -252,11 +252,8 @@ export function FriendsPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200/75 bg-[#faf8f5]/92 px-4 py-4 backdrop-blur-md">
-        <div>
-          <h1 className="text-lg font-extrabold tracking-tight text-stone-900">好友圈</h1>
-          <p className="text-[11px] text-stone-500">透過好友代碼建立熟人私密名單，建團時可直接勾選邀請</p>
-        </div>
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-stone-200 bg-[#faf8f5] px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-3.5">
+        <h1 className="text-lg font-extrabold tracking-tight text-stone-900">好友圈</h1>
         <button
           type="button"
           onClick={() => void fetchFriendships(true)}
@@ -269,31 +266,30 @@ export function FriendsPage() {
       </header>
 
       <main className="flex-1 space-y-4 px-4 py-5">
-        {/* My Friend Code */}
+        {/* My Friend Code (compact style aligned with SettingsPage) */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
-          <p className="text-xs font-bold tracking-wide text-stone-500 uppercase">我的好友代碼</p>
-          <div className="mt-2.5 flex items-center justify-between rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50/70 px-4 py-3 ring-1 ring-orange-200/70">
+          <div className="flex items-center justify-between rounded-2xl bg-stone-50 px-3.5 py-2.5">
             <div>
-              <p className="font-mono text-lg font-extrabold tracking-[0.2em] text-stone-900">
+              <p className="text-[11px] font-medium text-stone-400">我的好友代碼</p>
+              <p className="font-mono text-sm font-bold tracking-widest text-stone-800">
                 {profile?.friend_code ?? '載入中…'}
               </p>
-              <p className="mt-0.5 text-[11px] text-stone-500">把這組代碼分享給朋友即可互加好友</p>
             </div>
             <button
               type="button"
               disabled={!profile?.friend_code}
               onClick={() => void handleCopyMyCode()}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
             >
               {copiedCode ? (
                 <>
-                  <CheckIcon className="h-3.5 w-3.5 text-emerald-400" />
+                  <CheckIcon className="h-3.5 w-3.5 text-emerald-600" />
                   已複製
                 </>
               ) : (
                 <>
                   <CopyIcon className="h-3.5 w-3.5" />
-                  複製代碼
+                  複製
                 </>
               )}
             </button>
@@ -304,7 +300,7 @@ export function FriendsPage() {
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
           <div className="flex items-center gap-1.5">
             <UserPlusIcon className="h-4 w-4 text-orange-500" />
-            <h2 className="text-sm font-bold text-stone-900">輸入好友代碼加好友</h2>
+            <h2 className="text-sm font-bold text-stone-900">加好友</h2>
           </div>
 
           <form onSubmit={(e) => void handleSendRequest(e)} className="mt-3 flex gap-2">
@@ -313,7 +309,7 @@ export function FriendsPage() {
               value={friendCodeInput}
               onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase())}
               maxLength={12}
-              placeholder="輸入 8 碼好友代碼"
+              placeholder="輸入好友代碼"
               aria-label="輸入對方的好友代碼"
               className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 py-2.5 font-mono text-sm font-semibold tracking-widest text-stone-900 uppercase outline-none placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
             />
@@ -431,11 +427,8 @@ export function FriendsPage() {
               ))}
             </div>
           ) : acceptedFriends.length === 0 ? (
-            <div className="mt-3 rounded-2xl border border-dashed border-stone-200 bg-stone-50/70 px-4 py-8 text-center">
-              <p className="text-xs font-semibold text-stone-700">還沒有加入任何好友</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-stone-500">
-                在上方輸入朋友的 8 碼代碼送出申請，或複製你的代碼傳給朋友吧！
-              </p>
+            <div className="mt-3 rounded-2xl border border-dashed border-stone-200 bg-stone-50/70 px-4 py-6 text-center">
+              <p className="text-xs font-medium text-stone-500">尚無好友</p>
             </div>
           ) : (
             <ul className="mt-3 divide-y divide-stone-100">
@@ -502,7 +495,7 @@ export function FriendsPage() {
                         <p className="truncate text-xs font-semibold text-stone-800">
                           {item.otherName}
                         </p>
-                        <p className="text-[10.5px] text-stone-400">已送出申請・等待確認</p>
+                        <p className="text-[10.5px] text-stone-400">等待確認</p>
                       </div>
                     </div>
                     <button

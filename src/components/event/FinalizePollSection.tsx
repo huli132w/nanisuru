@@ -84,16 +84,15 @@ export function FinalizePollSection({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <LockIcon className="h-4 w-4 text-emerald-600" />
-          <h2 className="text-sm font-bold text-emerald-950">主揪專屬：手動拍板定案</h2>
+          <h2 className="text-sm font-bold text-emerald-950">手動拍板定案</h2>
         </div>
         <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
           主揪權限
         </span>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-stone-600">
-        可直接點選上方熱力圖任一時段並按「以此時段為拍板起點」，或自行指定最終起訖時間來鎖定成團。
-        （預計時長：{formatDurationMinutes(expectedDurationMinutes)}）
+      <p className="text-[11px] text-stone-600">
+        預計時長：{formatDurationMinutes(expectedDurationMinutes)}
       </p>
 
       <form onSubmit={(e) => void handleFinalize(e)} className="space-y-3">

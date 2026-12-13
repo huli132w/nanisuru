@@ -51,7 +51,7 @@ export function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#faf8f5] px-5 py-10 text-stone-900">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#faf8f5] px-5 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-stone-900">
       {/* Subtle warm radial accents */}
       <div
         aria-hidden="true"
@@ -74,38 +74,26 @@ export function LoginPage() {
 
         {/* Main Card */}
         <section className="rounded-3xl border border-stone-200/90 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-bold text-stone-900">用 Google 帳號開始揪團</h2>
-          <p className="mt-1 text-xs leading-relaxed text-stone-500">
-            沒有公開探索牆，只讓你與好友、受邀團員看見彼此的活動與聊天紀錄。
-          </p>
+          <h2 className="text-base font-bold text-stone-900">使用 Google 帳號登入</h2>
 
-          <ul className="mt-5 space-y-3">
-            <li className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+          <ul className="mt-4 space-y-3">
+            <li className="flex items-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                 <PollIcon className="h-4 w-4" />
               </span>
-              <div>
-                <p className="text-xs font-semibold text-stone-800">投票揪團熱力圖</p>
-                <p className="text-[11px] text-stone-500">自由填寫空檔區間，一眼找到最多人有空的時段</p>
-              </div>
+              <p className="text-xs font-semibold text-stone-800">投票揪團熱力圖</p>
             </li>
-            <li className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <li className="flex items-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                 <BoltIcon className="h-4 w-4" />
               </span>
-              <div>
-                <p className="text-xs font-semibold text-stone-800">即時成團一鍵 +1</p>
-                <p className="text-[11px] text-stone-500">鎖定時間地點與名額上限，搶位額滿自動鎖團</p>
-              </div>
+              <p className="text-xs font-semibold text-stone-800">即時成團一鍵 +1</p>
             </li>
-            <li className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+            <li className="flex items-center gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
                 <UsersIcon className="h-4 w-4" />
               </span>
-              <div>
-                <p className="text-xs font-semibold text-stone-800">熟人私密圈與專屬聊天</p>
-                <p className="text-[11px] text-stone-500">透過好友名單或邀請連結加入，每團內建即時聊天室</p>
-              </div>
+              <p className="text-xs font-semibold text-stone-800">熟人私密圈與即時聊天室</p>
             </li>
           </ul>
 
@@ -131,7 +119,7 @@ export function LoginPage() {
           </button>
 
           <p className="mt-3 text-center text-[11px] text-stone-400">
-            首次登入將自動建立個人檔案與專屬好友代碼
+            首次登入自動建立個人檔案與好友代碼
           </p>
         </section>
       </div>

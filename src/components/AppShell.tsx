@@ -13,13 +13,13 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
-      <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pb-24">
+      <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         <Outlet />
       </div>
 
       <nav
         aria-label="主導覽"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/90 bg-white/95 backdrop-blur-md pb-safe"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white pb-safe"
       >
         <div className="mx-auto grid max-w-xl grid-cols-3">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (

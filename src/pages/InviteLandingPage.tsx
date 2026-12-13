@@ -121,7 +121,7 @@ export function InviteLandingPage() {
   const isPoll = preview?.mode === 'poll';
 
   return (
-    <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#faf8f5] px-5 py-10 text-stone-900">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#faf8f5] px-5 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] text-stone-900">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-orange-200/45 blur-3xl"
@@ -209,13 +209,9 @@ export function InviteLandingPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <UsersIcon className="h-4 w-4 shrink-0 text-stone-400" />
-                  <span>目前已有 {preview.participant_count} 人加入</span>
+                  <span>目前 {preview.participant_count} 人參加</span>
                 </div>
               </div>
-
-              <p className="mt-3 text-center text-[11px] leading-relaxed text-stone-400">
-                熟人私密圈保護：加入活動後即可查看完整成員名單、時間熱力圖與活動聊天室。
-              </p>
 
               {joinError && (
                 <div

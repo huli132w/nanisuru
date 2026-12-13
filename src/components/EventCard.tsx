@@ -90,17 +90,17 @@ export function EventCard({ event, nowMs }: EventCardProps) {
 
   const cardSurfaceClass =
     bucket === 'ended'
-      ? 'border-stone-200/80 bg-stone-50/90 opacity-85'
+      ? 'border-stone-200 bg-stone-50'
       : isInvited
-        ? 'border-orange-200/90 bg-white ring-1 ring-orange-100'
-        : 'border-stone-200/80 bg-white';
+        ? 'border-orange-300 bg-white'
+        : 'border-stone-200 bg-white';
 
   const visibleTags = event.tags.slice(0, 3);
 
   return (
     <Link
       to={`/events/${event.id}`}
-      className={`group relative mb-3 block break-inside-avoid rounded-2xl border p-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition active:scale-[0.985] hover:border-orange-300 hover:shadow-sm ${cardSurfaceClass}`}
+      className={`group relative block rounded-2xl border p-3.5 shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition active:scale-[0.985] hover:border-orange-300 hover:shadow-sm ${cardSurfaceClass}`}
     >
       {/* Top Pin & Status Row */}
       <div className="mb-2 flex items-center justify-between gap-1.5">
@@ -136,7 +136,11 @@ export function EventCard({ event, nowMs }: EventCardProps) {
       </div>
 
       {/* Title */}
-      <h2 className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight text-stone-900 group-hover:text-orange-600">
+      <h2
+        className={`line-clamp-2 text-[15px] leading-snug font-bold tracking-tight group-hover:text-orange-600 ${
+          bucket === 'ended' ? 'text-stone-600' : 'text-stone-900'
+        }`}
+      >
         {event.title}
       </h2>
 
@@ -159,7 +163,11 @@ export function EventCard({ event, nowMs }: EventCardProps) {
               <span>{deadlineInfo?.label ?? '投票中'}</span>
             </div>
             {(event.date_range_start || event.date_range_end) && (
-              <div className="flex items-start gap-1.5 text-[10.5px] opacity-85">
+              <div
+                className={`flex items-start gap-1.5 text-[10.5px] ${
+                  deadlineInfo?.isUrgent ? 'text-rose-600' : 'text-amber-800'
+                }`}
+              >
                 <CalendarIcon className="mt-0.5 h-3 w-3 shrink-0" />
                 <span>{formatDateRange(event.date_range_start, event.date_range_end)}</span>
               </div>

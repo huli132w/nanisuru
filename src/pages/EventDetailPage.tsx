@@ -5,7 +5,7 @@ import {
   AvailabilityEditorSection,
   type MyAvailabilityRow,
 } from '../components/event/AvailabilityEditorSection';
-import { EventChatSection, type EventMessageRow } from '../components/event/EventChatSection';
+import type { EventMessageRow } from '../components/event/EventChatSection';
 import { FinalizePollSection } from '../components/event/FinalizePollSection';
 import {
   PollHeatmapSection,
@@ -17,6 +17,7 @@ import {
   BellOffIcon,
   BoltIcon,
   CalendarIcon,
+  ChatIcon,
   CheckIcon,
   ChevronLeftIcon,
   ClockIcon,
@@ -27,6 +28,7 @@ import {
 } from '../components/Icons';
 import { LinkifiedText } from '../components/LinkifiedText';
 import { useAuth } from '../contexts/AuthContext';
+import { getChatLastReadAt } from '../lib/chatReadState';
 import {
   formatDateRange,
   formatDeadlineCountdown,
@@ -72,6 +74,7 @@ export function EventDetailPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedInviteCode, setCopiedInviteCode] = useState(false);
 
   // Mute toggle state
   const [togglingMute, setTogglingMute] = useState(false);
@@ -352,6 +355,28 @@ export function EventDetailPage() {
     }
   }
 
+  async function handleCopyInviteCode() {
+    if (!event?.invite_code) return;
+    try {
+      await navigator.clipboard.writeText(event.invite_code);
+      setCopiedInviteCode(true);
+      window.setTimeout(() => setCopiedInviteCode(false), 2000);
+    } catch {
+      window.prompt('活動邀請碼：', event.invite_code);
+    }
+  }
+
+  const unreadChatCount = useMemo(() => {
+    if (!id || messages.length === 0) return 0;
+    const lastReadAt = getChatLastReadAt(id);
+    const lastReadMs = lastReadAt ? new Date(lastReadAt).getTime() : 0;
+    return messages.filter((msg) => {
+      if (msg.sender_id === user?.id) return false;
+      if (!lastReadMs || Number.isNaN(lastReadMs)) return true;
+      return new Date(msg.created_at).getTime() > lastReadMs;
+    }).length;
+  }, [id, messages, user?.id]);
+
   async function handleToggleMute() {
     if (!event || !user || !myParticipant || togglingMute) return;
     const nextMuted = !isMuted;
@@ -437,51 +462,72 @@ export function EventDetailPage() {
   return (
     <div className="min-h-dvh bg-[#faf8f5] text-stone-900">
       <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
-        {/* Sticky Header with Mute Toggle */}
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200/80 bg-[#faf8f5]/95 px-4 py-3 backdrop-blur-md">
+        {/* Sticky Header with Mute Toggle & Chat Entry */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-stone-200 bg-[#faf8f5] px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-stone-200/60 hover:text-stone-900"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-xl px-1.5 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-stone-200/60 hover:text-stone-900"
           >
             <ChevronLeftIcon className="h-4 w-4" />
             公布欄
           </button>
 
-          <h1 className="truncate text-sm font-extrabold tracking-tight text-stone-900">
+          <h1 className="min-w-0 flex-1 truncate text-center text-sm font-extrabold tracking-tight text-stone-900">
             {event?.title ?? '活動詳情'}
           </h1>
 
-          {myParticipant ? (
-            <button
-              type="button"
-              disabled={togglingMute}
-              aria-pressed={isMuted}
-              onClick={() => void handleToggleMute()}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
-                isMuted
-                  ? 'border-stone-300 bg-stone-200/80 text-stone-700'
-                  : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              {isMuted ? (
-                <>
-                  <BellOffIcon className="h-3.5 w-3.5" />
-                  <span>已靜音</span>
-                </>
-              ) : (
-                <>
-                  <BellIcon className="h-3.5 w-3.5" />
-                  <span>靜音</span>
-                </>
-              )}
-            </button>
-          ) : (
-            <span className="w-16" aria-hidden="true" />
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {myParticipant && (
+              <button
+                type="button"
+                disabled={togglingMute}
+                aria-pressed={isMuted}
+                onClick={() => void handleToggleMute()}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
+                  isMuted
+                    ? 'border-stone-300 bg-stone-200/80 text-stone-700'
+                    : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                {isMuted ? (
+                  <>
+                    <BellOffIcon className="h-3.5 w-3.5" />
+                    <span>已靜音</span>
+                  </>
+                ) : (
+                  <>
+                    <BellIcon className="h-3.5 w-3.5" />
+                    <span>靜音</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {event && (
+              <Link
+                to={`/events/${event.id}/chat`}
+                state={{ fromEventDetail: true }}
+                aria-label="開啟活動聊天室"
+                className="relative inline-flex shrink-0 items-center gap-1 rounded-xl border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-700 transition hover:bg-orange-100"
+              >
+                <ChatIcon className="h-3.5 w-3.5" />
+                <span>聊天室</span>
+                {unreadChatCount > 0 ? (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] leading-none font-bold text-white">
+                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                  </span>
+                ) : messages.length > 0 ? (
+                  <span className="rounded-full bg-orange-200/75 px-1.5 py-0.2 text-[10px] leading-tight font-bold text-orange-800">
+                    {messages.length}
+                  </span>
+                ) : null}
+              </Link>
+            )}
+          </div>
         </header>
 
-        <main className="flex-1 space-y-4 px-4 pt-4 pb-10">
+        <main className="flex-1 space-y-4 px-4 pt-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
           {actionError && (
             <div
               role="alert"
@@ -659,7 +705,7 @@ export function EventDetailPage() {
                   </div>
                 )}
 
-                {/* Copy Invite Link */}
+                {/* Copy Invite Link & Invite Code */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
@@ -669,18 +715,36 @@ export function EventDetailPage() {
                     {copiedInvite ? (
                       <>
                         <CheckIcon className="h-3.5 w-3.5 text-emerald-400" />
-                        已複製邀請連結
+                        已複製
                       </>
                     ) : (
                       <>
                         <CopyIcon className="h-3.5 w-3.5" />
-                        一鍵複製邀請連結
+                        邀請連結
                       </>
                     )}
                   </button>
-                  <span className="font-mono text-[11px] text-stone-400">
-                    邀請碼：{event.invite_code}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteCode()}
+                    aria-label="複製活動邀請碼"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-[0.98]"
+                  >
+                    {copiedInviteCode ? (
+                      <>
+                        <CheckIcon className="h-3.5 w-3.5 text-emerald-600" />
+                        <span className="text-emerald-700">已複製</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[11px] font-medium text-stone-400">邀請碼</span>
+                        <span className="font-mono font-bold tracking-wider text-stone-800">
+                          {event.invite_code}
+                        </span>
+                        <CopyIcon className="h-3.5 w-3.5 text-stone-500" />
+                      </>
+                    )}
+                  </button>
                 </div>
               </section>
 
@@ -830,7 +894,7 @@ export function EventDetailPage() {
 
                   {invitedMembers.length > 0 && (
                     <p className="text-[11px] text-stone-400">
-                      另有 {invitedMembers.length} 位受邀好友尚未回覆
+                      待回覆 {invitedMembers.length} 人
                     </p>
                   )}
 
@@ -839,7 +903,7 @@ export function EventDetailPage() {
                     <div className="border-t border-stone-100 pt-3">
                       {isHost ? (
                         <p className="rounded-2xl bg-stone-50 px-3.5 py-2.5 text-center text-xs font-semibold text-stone-600">
-                          你是此活動主揪（已預設保留名額）
+                          你為主揪（已保留名額）
                         </p>
                       ) : myParticipant?.rsvp_status === 'joined' ? (
                         <div className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50/80 px-3.5 py-2.5">
@@ -877,19 +941,6 @@ export function EventDetailPage() {
                   )}
                 </section>
               )}
-
-              {/* 3. Real-Time Chat Room */}
-              <EventChatSection
-                eventId={event.id}
-                eventTitle={event.title}
-                messages={messages}
-                participantsById={participantsById}
-                onMessageInserted={(msg) => {
-                  setMessages((prev) =>
-                    prev.some((m) => m.id === msg.id) ? prev : [...prev, msg],
-                  );
-                }}
-              />
             </>
           )}
         </main>

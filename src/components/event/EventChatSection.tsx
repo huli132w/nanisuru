@@ -5,7 +5,7 @@ import { triggerPushNotification } from '../../lib/push';
 import { supabase } from '../../lib/supabase';
 import type { Tables } from '../../types/database.types';
 import { Avatar } from '../Avatar';
-import { ChatIcon, SendIcon } from '../Icons';
+import { SendIcon } from '../Icons';
 import { LinkifiedText } from '../LinkifiedText';
 import type { EventMemberProfile } from './PollHeatmapSection';
 
@@ -34,7 +34,7 @@ export function EventChatSection({
   const prevCountRef = useRef(0);
 
   useEffect(() => {
-    if (messages.length > prevCountRef.current && listRef.current) {
+    if (messages.length > 0 && messages.length !== prevCountRef.current && listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
     prevCountRef.current = messages.length;
@@ -79,7 +79,7 @@ export function EventChatSection({
         event_id: eventId,
         title: eventTitle,
         body: `${senderName}：${preview}`,
-        url: `/events/${eventId}`,
+        url: `/events/${eventId}/chat`,
       });
     } finally {
       setSending(false);
@@ -87,27 +87,15 @@ export function EventChatSection({
   }
 
   return (
-    <section className="flex flex-col rounded-3xl border border-stone-200/90 bg-white shadow-2xs">
-      <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3">
-        <div className="flex items-center gap-1.5">
-          <ChatIcon className="h-4 w-4 text-orange-500" />
-          <h2 className="text-sm font-bold text-stone-900">活動聊天室</h2>
-        </div>
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          即時同步
-        </span>
-      </div>
-
+    <section className="flex min-h-0 flex-1 flex-col bg-white">
       {/* Messages Feed */}
       <div
         ref={listRef}
-        className="max-h-96 min-h-48 space-y-3 overflow-y-auto px-4 py-3.5"
+        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
       >
         {messages.length === 0 ? (
-          <div className="flex h-36 flex-col items-center justify-center text-center">
-            <p className="text-xs font-semibold text-stone-500">聊天室還很安靜</p>
-            <p className="mt-1 text-[11px] text-stone-400">發一則訊息跟大家打聲招呼或討論細節吧！</p>
+          <div className="flex h-full min-h-40 flex-col items-center justify-center text-center">
+            <p className="text-xs font-medium text-stone-400">尚無訊息</p>
           </div>
         ) : (
           messages.map((msg) => {
@@ -174,7 +162,7 @@ export function EventChatSection({
       </div>
 
       {/* Input Composer */}
-      <div className="border-t border-stone-100 p-3">
+      <div className="shrink-0 border-t border-stone-200 bg-white px-3 pt-2.5 pb-safe">
         {sendError && (
           <p role="alert" className="mb-2 text-[11px] font-medium text-rose-600">
             {sendError}
@@ -188,7 +176,7 @@ export function EventChatSection({
             maxLength={1000}
             placeholder="輸入訊息…"
             aria-label="輸入聊天室訊息"
-            className="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-stone-50/80 px-3.5 py-2.5 text-xs text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
+            className="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-2 focus:ring-orange-100"
           />
           <button
             type="submit"

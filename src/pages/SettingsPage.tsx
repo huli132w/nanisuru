@@ -48,27 +48,27 @@ const NOTIFICATION_ITEMS: {
   {
     key: 'new_invite',
     label: '新活動邀請',
-    description: '收到好友直接邀請加入新揪團時通知',
+    description: '好友邀請加入活動',
   },
   {
     key: 'chat_message',
     label: '聊天室訊息',
-    description: '活動聊天室有新留言時通知（可於各活動內單獨靜音）',
+    description: '活動聊天室新訊息',
   },
   {
     key: 'voting_deadline',
     label: '投票截止提醒',
-    description: '投票即將截止或到期需主揪拍板時通知',
+    description: '投票截止或待主揪拍板',
   },
   {
     key: 'event_confirmed',
     label: '成團通知',
-    description: '投票活動拍板定案正式成團時通知',
+    description: '投票活動拍板成團',
   },
   {
     key: 'event_reminder',
     label: '行前提醒',
-    description: '於活動開始前依主揪勾選的時間點提醒',
+    description: '活動開始前提醒',
   },
 ];
 
@@ -318,9 +318,8 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b border-stone-200/75 bg-[#faf8f5]/92 px-4 py-4 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-stone-200 bg-[#faf8f5] px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-3.5">
         <h1 className="text-lg font-extrabold tracking-tight text-stone-900">個人設定</h1>
-        <p className="text-[11px] text-stone-500">個人資料、通知偏好與未來擴充入口</p>
       </header>
 
       <main className="flex-1 space-y-4 px-4 py-5">
@@ -361,9 +360,6 @@ export function SettingsPage() {
                       <XIcon className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <p className="text-[11px] text-stone-400">
-                    修改後會即時套用至大公布欄、活動卡片與聊天室。
-                  </p>
                 </form>
               ) : (
                 <div className="flex items-center justify-between gap-2">
@@ -397,7 +393,7 @@ export function SettingsPage() {
 
           <div className="mt-4 flex items-center justify-between rounded-2xl bg-stone-50 px-3.5 py-2.5">
             <div>
-              <p className="text-[11px] font-medium text-stone-400">我的專屬好友代碼</p>
+              <p className="text-[11px] font-medium text-stone-400">我的好友代碼</p>
               <p className="font-mono text-sm font-bold tracking-widest text-stone-800">
                 {profile?.friend_code ?? '載入中…'}
               </p>
@@ -427,35 +423,28 @@ export function SettingsPage() {
         <section className="rounded-3xl border border-stone-200/90 bg-white p-4 shadow-2xs">
           <div className="flex items-center gap-2">
             <BellIcon className="h-4 w-4 text-orange-500" />
-            <h3 className="text-sm font-bold text-stone-900">通知偏好設定</h3>
+            <h3 className="text-sm font-bold text-stone-900">通知設定</h3>
           </div>
-          <p className="mt-1 text-[11px] text-stone-500">
-            調整各類推播與提醒的總開關，變更會自動同步至個人帳號。
-          </p>
 
           {/* Device Push Registration Block */}
           <div className="mt-3 rounded-2xl border border-orange-200/80 bg-orange-50/55 p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-bold text-stone-900">此裝置推播通知</p>
+                <p className="text-xs font-bold text-stone-900">裝置推播</p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-stone-600">
                   {pushStatus === 'subscribed'
-                    ? isNativePlatform()
-                      ? '此 Android 裝置已連線至 FCM 推播服務，可即時收到揪團邀請、聊天室與行前提醒。'
-                      : '此裝置已連線至推播服務，可即時收到揪團邀請、聊天室與行前提醒。'
+                    ? '已連線推播服務'
                     : pushStatus === 'ios_needs_install'
-                      ? 'iOS 請先點選 Safari 底部「分享」→「加入主畫面」，再由桌面圖示開啟即可啟用推播。'
+                      ? 'iOS 請先透過 Safari「分享」→「加入主畫面」後開啟'
                       : pushStatus === 'denied'
                         ? isNativePlatform()
-                          ? '系統目前已封鎖通知權限，請至 Android 系統設定中重新允許 Nanisuru 通知。'
-                          : '瀏覽器目前已封鎖通知權限，請至瀏覽器或系統設定中重新允許。'
+                          ? '已封鎖通知，請至 Android 系統設定重新開啟'
+                          : '已封鎖通知，請至瀏覽器或系統設定重新允許'
                         : pushStatus === 'missing_vapid'
-                          ? '尚未設定前端 VAPID 公鑰（VITE_VAPID_PUBLIC_KEY）。'
+                          ? '尚未設定 VITE_VAPID_PUBLIC_KEY'
                           : pushStatus === 'unsupported'
-                            ? '目前瀏覽器不支援 Web Push 推播通知。'
-                            : isNativePlatform()
-                              ? '點擊下方按鈕授權此 Android 裝置接收即時 FCM 推播通知。'
-                              : '點擊下方按鈕授權此裝置接收即時推播（支援桌面瀏覽器與 iOS PWA）。'}
+                            ? '目前瀏覽器不支援 Web Push'
+                            : '點擊下方開啟此裝置推播通知'}
                 </p>
               </div>
               <span
@@ -600,13 +589,12 @@ export function SettingsPage() {
 
           {installed.isNativeAndroid ? (
             <>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
-                目前安裝版本：
+              <p className="mt-1.5 text-[11px] text-stone-500">
+                目前版本：
                 <span className="font-mono font-semibold text-stone-700">
                   {installed.version ? `v${installed.version}` : '讀取中…'}
                   {installed.build ? ` (Build ${installed.build})` : ''}
                 </span>
-                。可於 App 內直接檢查並下載覆蓋安裝最新簽章版本。
               </p>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -664,9 +652,7 @@ export function SettingsPage() {
             </>
           ) : (
             <>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-stone-500">
-                網頁版與 iOS PWA 會自動同步雲端最新版本，重新開啟或重新整理頁面即可套用。
-              </p>
+              <p className="mt-1.5 text-[11px] text-stone-500">網頁版與 PWA 會自動同步最新版本。</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -690,22 +676,16 @@ export function SettingsPage() {
         </section>
 
         {/* Reserved Future Extensions */}
-        <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4 grayscale opacity-75">
-          <h3 className="text-xs font-bold tracking-wide text-stone-500 uppercase">未來擴充預留</h3>
-          <div className="flex items-center justify-between rounded-2xl bg-white/80 px-3.5 py-2.5">
-            <div>
-              <p className="text-xs font-semibold text-stone-700">個人預設空檔</p>
-              <p className="text-[11px] text-stone-400">設定每週固定空閒時段，一鍵帶入投票揪團</p>
-            </div>
+        <section className="space-y-2.5 rounded-3xl border border-stone-200/80 bg-stone-100/70 p-4">
+          <h3 className="text-xs font-bold tracking-wide text-stone-500 uppercase">即將推出</h3>
+          <div className="flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5">
+            <p className="text-xs font-semibold text-stone-600">個人預設空檔</p>
             <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
               即將推出
             </span>
           </div>
-          <div className="flex items-center justify-between rounded-2xl bg-white/80 px-3.5 py-2.5">
-            <div>
-              <p className="text-xs font-semibold text-stone-700">綁定 Discord</p>
-              <p className="text-[11px] text-stone-400">同步活動討論串與機器人快速開團</p>
-            </div>
+          <div className="flex items-center justify-between rounded-2xl bg-white px-3.5 py-2.5">
+            <p className="text-xs font-semibold text-stone-600">綁定 Discord</p>
             <span className="shrink-0 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600">
               即將推出
             </span>

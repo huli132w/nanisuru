@@ -235,3 +235,30 @@ export function formatChatTimestamp(iso: string): string {
   if (isToday) return timePart;
   return `${d.getMonth() + 1}/${d.getDate()} ${timePart}`;
 }
+
+/**
+ * Formats an availability interval as compact "M/D / HH:mm~HH:mm" (or cross-day "M/D / HH:mm~M/D HH:mm").
+ */
+export function formatCompactAvailabilityRange(startIso: string, endIso: string): string {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return '時段無效';
+  }
+
+  const startDatePart = `${start.getMonth() + 1}/${start.getDate()}`;
+  const startTimePart = `${pad2(start.getHours())}:${pad2(start.getMinutes())}`;
+  const endTimePart = `${pad2(end.getHours())}:${pad2(end.getMinutes())}`;
+
+  const isSameDay =
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === end.getMonth() &&
+    start.getDate() === end.getDate();
+
+  if (isSameDay) {
+    return `${startDatePart} / ${startTimePart}~${endTimePart}`;
+  }
+
+  const endDatePart = `${end.getMonth() + 1}/${end.getDate()}`;
+  return `${startDatePart} / ${startTimePart}~${endDatePart} ${endTimePart}`;
+}

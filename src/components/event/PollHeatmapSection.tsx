@@ -820,17 +820,12 @@ export function PollHeatmapSection({
 
       {/* Mode-Specific Top Guidance / Top Voted Summary */}
       {mode === 'edit' ? (
-        <div className="rounded-2xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-sky-950">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="font-bold text-sky-800">
-              {isTouchDragLocked
-                ? '已啟動拖曳框選（捲動已鎖定，滑動手指框選範圍）'
-                : '框選空檔模式：已高亮標示你目前登記的空檔'}
-            </span>
-          </div>
-          <p className="mt-0.5 text-[11px] text-sky-800/85">
-            短按單格即可切換；電腦可直接拖曳、手機長按約 0.2 秒後拖曳即可批次框選或取消，相鄰格儲存時會自動合併。
-          </p>
+        <div className="rounded-2xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2 text-[11px] leading-relaxed text-sky-900">
+          <span className="font-bold text-sky-800">
+            {isTouchDragLocked
+              ? '拖曳框選中（捲動已鎖定）'
+              : '短按切換單格；電腦拖曳、手機長按 0.2 秒拖曳可批次框選'}
+          </span>
         </div>
       ) : topSlots.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -850,8 +845,8 @@ export function PollHeatmapSection({
           ))}
         </div>
       ) : (
-        <p className="rounded-2xl bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
-          目前還沒有人填寫空檔，點右上角「框選空檔」或在下方手動登記你的有空時段吧！
+        <p className="rounded-2xl bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
+          尚無人登記空檔
         </p>
       )}
 
@@ -925,7 +920,7 @@ export function PollHeatmapSection({
           } ${mode === 'edit' ? 'select-none [-webkit-touch-callout:none]' : ''}`}
         >
           <table className="w-full border-collapse text-center">
-            <thead className="sticky top-0 z-10 bg-stone-50/95 backdrop-blur-xs">
+            <thead className="sticky top-0 z-10 bg-stone-50">
               <tr>
                 <th className="sticky left-0 z-20 w-12 border-r border-b border-stone-200 bg-stone-50 px-1.5 py-2 text-[10px] font-semibold text-stone-500">
                   時間
@@ -1131,7 +1126,7 @@ export function PollHeatmapSection({
           </div>
 
           {selectedSlotInfo.user_ids.length === 0 ? (
-            <p className="mt-2.5 text-xs text-stone-400">這個 30 分鐘時段目前沒有人登記有空。</p>
+            <p className="mt-2.5 text-xs text-stone-400">此時段尚無人有空</p>
           ) : (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {selectedSlotInfo.user_ids.map((uid) => {
@@ -1151,7 +1146,7 @@ export function PollHeatmapSection({
           )}
         </div>
       ) : (
-        <p className="text-center text-[11px] text-stone-400">點擊熱力圖任一時段格，即可查看當下有空名單</p>
+        <p className="text-center text-[11px] text-stone-400">點擊時段格查看有空名單</p>
       )}
     </section>
   );
